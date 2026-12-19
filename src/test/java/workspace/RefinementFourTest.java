@@ -11,6 +11,17 @@ import org.apache.pdfbox.pdmodel.font.*;
 import org.apache.pdfbox.pdmodel.encryption.*;
 class RefinementFourTest {
  @TempDir Path temp;
+ @Test void newSubmissionDraftHasNoSuggestedDuration()throws Exception {
+     var draft=new SubmissionDrafts(temp).load("123");
+     assertEquals("",draft.hours());assertEquals("",draft.minutes());assertEquals(0,draft.rating());
+ }
+ @Test void submissionRequiresRatingDurationAndAnswerOrFile(){
+     assertThrows(IllegalArgumentException.class,()->new WorkSubmission.Form("1",0,List.of(),"answer",0,0,5,""));
+     assertThrows(IllegalArgumentException.class,()->new WorkSubmission.Form("1",0,List.of(),"answer",0,30,0,""));
+     assertThrows(IllegalArgumentException.class,()->new WorkSubmission.Form("1",0,List.of(),"answer",0,30,6,""));
+     assertThrows(IllegalArgumentException.class,()->new WorkSubmission.Form("1",0,List.of(),"   ",0,30,5,""));
+     assertDoesNotThrow(()->new WorkSubmission.Form("1",0,List.of(),"answer",0,30,5,""));
+ }
  @Test void submissionMultipleFilesAndCleanup()throws Exception {Path a=Files.writeString(temp.resolve("A.py"),"print(1)");Path sub=Files.createDirectory(temp.resolve("second"));Path b=Files.writeString(sub.resolve("a.py"),"print(2)");var form=new WorkSubmission.Form("123",0,List.of(a,b),"",0,10,5,"");Path uploaded;try(var p=WorkSubmission.prepare(form)){uploaded=p.path();assertTrue(p.filename().endsWith(".zip"));try(var z=new ZipFile(uploaded.toFile())){assertEquals(2,z.size());assertEquals(2,z.stream().map(x->x.getName().toLowerCase(Locale.ROOT)).distinct().count());}}assertFalse(Files.exists(uploaded));assertEquals("print(1)",Files.readString(a));}
  @Test void submissionRejectsInvalidInputAndPacksCsv()throws Exception {assertThrows(IllegalArgumentException.class,()->new WorkSubmission.Form("1",0,List.of(),"",0,0,5,""));assertThrows(IllegalArgumentException.class,()->new WorkSubmission.Form("abc",0,List.of(),"answer",0,5,5,""));Path a=Files.writeString(temp.resolve("data.csv"),"a,b");try(var p=WorkSubmission.prepare(new WorkSubmission.Form("1",1,List.of(a),"",0,5,4,""))){assertTrue(p.filename().endsWith(".zip"));try(var z=new ZipFile(p.path().toFile())){assertNotNull(z.getEntry("data.csv"));}}}
  private Path pdf(boolean encrypted,boolean extract)throws Exception {Path target=temp.resolve(encrypted?"protected.pdf":"ordinary.pdf");try(var d=new PDDocument()){var page=new PDPage();d.addPage(page);try(var stream=new PDPageContentStream(d,page)){stream.beginText();stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA),16);stream.newLineAtOffset(70,700);stream.showText("Hello world");stream.endText();}if(encrypted){var permission=new AccessPermission();permission.setCanExtractContent(extract);var policy=new StandardProtectionPolicy("owner-secret","user-secret",permission);policy.setEncryptionKeyLength(128);d.protect(policy);}d.save(target.toFile());}return target;}

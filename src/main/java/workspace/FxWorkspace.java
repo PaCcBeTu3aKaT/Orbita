@@ -48,6 +48,9 @@ public final class FxWorkspace extends Application {
     private final Map<CloudOAuth.Provider,CloudDrive> cloudDrives=new EnumMap<>(CloudOAuth.Provider.class);
     private final Map<CloudOAuth.Provider,Label> cloudLabels=new EnumMap<>(CloudOAuth.Provider.class);
     private boolean externalProfile,skipProfileSettingsSave;private Timeline academyReconnect;
+    private PauseTransition academyPollRetry;
+    private boolean academyLoginRequired;
+    private Thread academyJobThread;
     private AcademicView academic;private boolean offlineProfile; private WorkspaceStore store; private Path current; private TopAcademySource source;
     private final javafx.beans.property.ObjectProperty<Path> downloadProfile=new javafx.beans.property.SimpleObjectProperty<>();private Stage stage; private boolean foreignComputer; private PopupMotion popupMotion; private FxEditor editor;private RepositoryBrowser repositoryBrowser; private Theme theme=Theme.GRAPHITE; private boolean busy, closed, tileMode=true, scanning;
     private DirectoryMonitor monitor;private final java.util.concurrent.atomic.AtomicBoolean watchQueued=new java.util.concurrent.atomic.AtomicBoolean();private final PauseTransition watchDebounce=new PauseTransition(Duration.millis(120));private Object mutationGate=new Object();private boolean scanAgain; private long revision; private String page="Задания"; private final MotionEngine animations=new MotionEngine(); private Timeline refresh; private Timeline backupTimer; private Timeline workSyncTimer; private Thread workSyncThread; private final Map<CloudOAuth.Provider,Label> workSyncLabels=new EnumMap<>(CloudOAuth.Provider.class); private static final Set<Path> BACKUPS=java.util.concurrent.ConcurrentHashMap.newKeySet(); private boolean animateDirectory;private int slideDirection=1; private double motionSpeed=1;
@@ -116,7 +119,7 @@ public final class FxWorkspace extends Application {
         Scene scene=new Scene(root,Math.max(900,prefs.getDouble("windowW",1180)),Math.max(560,prefs.getDouble("windowH",740)));stage.setScene(scene);popupMotion=new PopupMotion(stage,()->theme,animations);stage.setTitle(WorkspaceBrand.TITLE);WorkspaceBrand.icon(stage,prefs.getBoolean("brand.soviet",false));scene.addEventFilter(KeyEvent.KEY_PRESSED,e->{if(loginPageVisible)return;if(e.getCode()==KeyCode.ESCAPE&&sidebarController.cancel()){e.consume();return;}if(e.isShortcutDown()&&e.isShiftDown()&&e.getCode()==KeyCode.B){toggleSidebar();e.consume();return;}if(e.isShortcutDown()&&(e.getCode()==KeyCode.C||e.getCode()==KeyCode.X)&&scene.getFocusOwner() instanceof TextInputControl input&&!(input instanceof PasswordField)&&!input.getSelectedText().isBlank()){clipboardHistory.addText(input.getSelectedText());}else if(e.isShortcutDown()&&e.getCode()==KeyCode.K){commands();e.consume();}else if(e.isShortcutDown()&&e.isShiftDown()&&e.getCode()==KeyCode.F){globalSearch();e.consume();}else if(e.isShortcutDown()&&e.isShiftDown()&&e.getCode()==KeyCode.N){newWindow(current);e.consume();}else if(e.isAltDown()&&e.getCode()==KeyCode.V){clipboardDialog();e.consume();}else if(e.isShortcutDown()&&e.getCode()==KeyCode.L&&page.equals("Директории")){if(selectedDrive!=null&&driveTabs.containsKey(selectedDrive))driveTabs.get(selectedDrive).focusSearch();else editAddress();e.consume();}});scene.addEventFilter(MouseEvent.MOUSE_PRESSED,e->{if(e.getButton()==MouseButton.PRIMARY&&context!=null&&context.isShowing()){context.hide();clearSelection();secondSelection=List.of();}if(pendingRename!=null&&inlineInput!=null&&commitInline!=null){Node target=e.getPickResult().getIntersectedNode();for(Node n=target;n!=null;n=n.getParent())if(n==inlineInput)return;if(e.getButton()==MouseButton.PRIMARY)commitInline.run();}});stage.setMinWidth(900);stage.setMinHeight(560);root.setOnDragOver(e->{if(isInternalDrag(e)&&!stage.isFocused()){stage.toFront();stage.requestFocus();}});stage.setOnCloseRequest(e->{if(foreignComputer&&!busy&&!DownloadCenter.INSTANCE.hasActive()){e.consume();logout();return;}if(busy||DownloadCenter.INSTANCE.hasActive()){e.consume();UiLanguage.display(status,"Дождитесь окончания загрузок или отмените очередь");}else if(editor!=null&&!editor.requestClose())e.consume();});double sx=prefs.getDouble("windowX",Double.NaN),sy=prefs.getDouble("windowY",Double.NaN);if(Double.isFinite(sx)&&Double.isFinite(sy)&&Screen.getScreens().stream().anyMatch(screen->screen.getVisualBounds().contains(sx+50,sy+20))){stage.setX(sx);stage.setY(sy);}backgroundAppearance=new BackgroundAppearance(new BackgroundEngine(Path.of(System.getProperty("user.home")),prefs),this::backgroundTargets,this::error,theme);stage.show();if(windows.size()==1)PerformanceMetrics.startup("window");if(windows.size()==1&&PerformancePolicy.mode().prewarm){var warm=new PauseTransition(Duration.seconds(2));warm.setOnFinished(e->{if(!closed&&PerformancePolicy.mode().prewarm)Thread.ofVirtual().start(PreviewEngine::prewarm);});warm.play();}if(windows.size()==1)sound(NotificationSounds.Event.STARTUP);backgroundAppearance.reload();stage.xProperty().addListener((o,a,b)->{if(!stage.isMaximized())prefs.putDouble("windowX",b.doubleValue());});stage.yProperty().addListener((o,a,b)->{if(!stage.isMaximized())prefs.putDouble("windowY",b.doubleValue());});if(prefs.getBoolean("maximized",false))stage.setMaximized(true);stage.widthProperty().addListener((o,a,b)->{if(!stage.isMaximized())prefs.putDouble("windowW",b.doubleValue());});stage.heightProperty().addListener((o,a,b)->{if(!stage.isMaximized())prefs.putDouble("windowH",b.doubleValue());});stage.maximizedProperty().addListener((o,a,b)->prefs.putBoolean("maximized",b));show("Задания");root.requestFocus();
         try{monitor=new DirectoryMonitor((dir,paths)->{directoryIndex.changed(dir,paths);if(watchQueued.compareAndSet(false,true))Platform.runLater(()->{watchQueued.set(false);if(closed)return;watchDebounce.setOnFinished(a->{if(page.equals("Директории")&&!busy&&dragged.isEmpty()&&pendingRename==null){scan(false);scanSecond(false);}});watchDebounce.playFromStart();});});}catch(IOException ignored){}refresh=new Timeline(new KeyFrame(Duration.seconds(PerformancePolicy.mode().pollSeconds),e->{if(page.equals("Директории")&&!busy&&!marqueeDragging&&pendingRename==null&&dragged.isEmpty()){scan();scanSecond();}}));refresh.setCycleCount(Animation.INDEFINITE);refresh.play();if(initialSession==null){if(Boolean.getBoolean("jw.demo"))demo();else restoreProfile();}else{install(initialSession);initialSession=null;if(initialTab!=null){directoryTabs.clear();directoryTabs.add(initialTab);initialTab=null;switchTabInternal(0);}else go(initialPath);show("Директории");}
     }
-    @Override public void stop(){if(closed)return;stopUpdateCheck();stopVersionWatcher();saveProfileSettings();closeTaskWindows();windows.remove(this);if(windows.isEmpty()){sound(NotificationSounds.Event.SHUTDOWN);Thread.ofVirtual().start(()->{PreviewEngine.close();PoiSpreadsheet.close();});}if(academic!=null)academic.close();if(topNotices!=null)topNotices.close();springTimer.stop();watchDebounce.stop();if(monitor!=null)monitor.close();directoryIndex.clear();filePresentation.close();if(repositoryBrowser!=null)repositoryBrowser.close();saveTabs();if(editor!=null)editor.forceStop();closed=true;if(refresh!=null)refresh.stop();if(backupTimer!=null)backupTimer.stop();if(workSyncTimer!=null)workSyncTimer.stop();if(workSyncThread!=null)workSyncThread.interrupt();if(academyReconnect!=null)academyReconnect.stop();if(marqueeScroll!=null)marqueeScroll.stop();if(popupMotion!=null)popupMotion.close();if(backgroundAppearance!=null)backgroundAppearance.close();animations.close();}
+    @Override public void stop(){if(closed)return;stopUpdateCheck();stopVersionWatcher();saveProfileSettings();closeTaskWindows();windows.remove(this);if(windows.isEmpty()){sound(NotificationSounds.Event.SHUTDOWN);Thread.ofVirtual().start(()->{PreviewEngine.close();PoiSpreadsheet.close();});}if(academic!=null)academic.close();if(topNotices!=null)topNotices.close();springTimer.stop();watchDebounce.stop();if(monitor!=null)monitor.close();directoryIndex.clear();filePresentation.close();if(repositoryBrowser!=null)repositoryBrowser.close();saveTabs();if(editor!=null)editor.forceStop();closed=true;if(refresh!=null)refresh.stop();if(backupTimer!=null)backupTimer.stop();if(workSyncTimer!=null)workSyncTimer.stop();if(workSyncThread!=null)workSyncThread.interrupt();if(academyReconnect!=null)academyReconnect.stop();if(academyPollRetry!=null)academyPollRetry.stop();if(academyJobThread!=null)academyJobThread.interrupt();if(!extraWindow&&source!=null){AcademySessionStore.forget(source);source.disableReauthentication();}if(marqueeScroll!=null)marqueeScroll.stop();if(popupMotion!=null)popupMotion.close();if(backgroundAppearance!=null)backgroundAppearance.close();animations.close();}
     private Label localizedLabel(String key,String style){return UiLanguage.localized(label("",style),key);}
     private Button localizedButton(String key,String icon,Runnable action){return UiLanguage.localized(button(UiLanguage.text(key),icon,action),key);}
     private MenuItem localizedMenu(String key,Runnable action){MenuItem m=UiLanguage.localized(menu("",action),key);UiComponents.decorate(m,key);return m;}
@@ -187,12 +190,68 @@ public final class FxWorkspace extends Application {
     private void demo(){work("Подготовка рабочей среды…",()->{WorkspaceStore ws=new WorkspaceStore(WorkspaceBrand.root(prefs,true));LocalDate d=LocalDate.now();List<Homework> h=List.of(sample("demo27","Введение в Python","Урок №27",d.plusDays(3),0,HomeworkStatus.pending),sample("demo26","Введение в Python","Урок №26",d.plusDays(1),1,HomeworkStatus.review),sample("demo11","Информатика РПО","Урок №11",d.plusDays(5),0,HomeworkStatus.pending),sample("demo10","Информатика РПО","Урок №10",d.minusDays(2),0,HomeworkStatus.done));prepare(ws,h);return new DemoStartup(new Session(ws,null,h),DemoExamples.trySeed(ws.root));},result->{install(result.session());result.warning().ifPresent(w->status.setText(UiLanguage.text("Примеры не установлены: ")+w));});}
     private static Homework sample(String id,String subj,String title,LocalDate date,int type,HomeworkStatus s){return new Homework(id,subj,title,"Демонстрационное задание. Создайте программу и проверьте результат.",date,"Преподаватель",s,s==HomeworkStatus.done?5:null,"","","","","","",type,List.of(new Homework.Attachment("demo:"+id+":1","Задание.py"),new Homework.Attachment("demo:"+id+":2","Пример.txt")),s==HomeworkStatus.done||s==HomeworkStatus.review?List.of(new Homework.Attachment("demo:"+id+":mine","Решение.py")):List.of());}
     private static void prepare(WorkspaceStore ws,List<Homework> list)throws IOException{for(Homework h:list)WorkspaceLayout.prepare(ws.root.toFile(),h.subject());}
-    private void install(Session s){dismissWelcome();stopUpdateCheck();stopVersionWatcher();boolean newProfile=store==null||!store.root.equals(s.store().root);if(newProfile){recentRevision++;recentFiles.getItems().clear();retryChecked.clear();directoryIndex.clear();filePresentation.clearCache();TileNameCache.clear();PdfPreview.clearCache();}if(newProfile&&!Boolean.getBoolean("jw.demo")&&!extraWindow){try{if(store!=null&&!skipProfileSettingsSave)ProfilePreferences.save(store.root,prefs);String owner=prefs.get("profile.settings.owner","");if(!owner.isBlank()&&!owner.equals(s.store().root.toString())||Files.exists(ProfilePreferences.file(s.store().root)))ProfilePreferences.load(s.store().root,prefs);prefs.put("profile.settings.owner",s.store().root.toString());skipProfileSettingsSave=false;reloadProfileSettings();}catch(Exception e){error(e);}}closeTaskWindows();if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(store!=null&&!store.root.equals(s.store().root)){if(source!=null&&source!=s.source())source.disableReauthentication();Thread.ofVirtual().start(()->{PreviewEngine.close();PoiSpreadsheet.close();});cloudDrives.clear();DownloadCenter.INSTANCE.discardProfile(store.root);notifications.clear();technicalQueue.clear();}if(academic!=null)academic.flush();pendingRename=null;renameAfterScan=null;store=s.store();try{profileInfo=OrbitaProfile.open(store.root);}catch(Exception ex){profileInfo=null;error(ex);}if(!Boolean.getBoolean("jw.demo")){GitHubSessionStore.selectProfile(store.root,foreignComputer);if(repositoryBrowser!=null)repositoryBrowser.profileChanged();}offlineProfile=s.offline();externalProfile=Files.isRegularFile(store.root.resolve(".journal/external-profile"),LinkOption.NOFOLLOW_LINKS);downloadProfile.set(store.root);source=s.source();if(initialSession==null){operations=new OperationHistory();clipboardHistory=new ClipboardHistory();mutationGate=new Object();}directoryTabs.clear();closedTabs.clear();activeTab=0;secondPath=null;if(secondPanel!=null&&splitView!=null)toggleSecond();secondPanel=null;rightActive=false;all.clear();all.addAll(s.tasks());if(topNotices!=null)topNotices.attach(store.root);if(academic!=null)academic.attach(store.root,all,offlineProfile);current=store.root;back.clear();forward.clear();clipboard=List.of();UiLanguage.display(account,profileInfo!=null&&!profileInfo.name().isBlank()?profileInfo.name():offlineProfile?"Академия ТОП (офлайн)":source==null?(externalProfile?"Профиль Орбиты":Boolean.getBoolean("jw.demo")?"Демо-режим":foreignComputer?"Гостевое пространство":"Локальный профиль"):"Академия ТОП");fillSubjects();restoreTabs();refreshTagFilters();updatePins();loadTemplates();clearFiles();scan();refreshCloudLabels();scheduleBackup();scheduleWorkSync();scheduleAcademyReconnect();startVersionWatcher();scheduleUpdateCheck();if(!extraWindow)PerformanceMetrics.startup("profile");if(newProfile&&!extraWindow&&!foreignComputer)Platform.runLater(()->restoreWorkSyncDrive(s.store()));}
+    private void install(Session s){dismissWelcome();stopUpdateCheck();stopVersionWatcher();boolean newProfile=store==null||!store.root.equals(s.store().root);if(newProfile){recentRevision++;recentFiles.getItems().clear();retryChecked.clear();directoryIndex.clear();filePresentation.clearCache();TileNameCache.clear();PdfPreview.clearCache();}if(newProfile&&!Boolean.getBoolean("jw.demo")&&!extraWindow){try{if(store!=null&&!skipProfileSettingsSave)ProfilePreferences.save(store.root,prefs);String owner=prefs.get("profile.settings.owner","");if(!owner.isBlank()&&!owner.equals(s.store().root.toString())||Files.exists(ProfilePreferences.file(s.store().root)))ProfilePreferences.load(s.store().root,prefs);prefs.put("profile.settings.owner",s.store().root.toString());skipProfileSettingsSave=false;reloadProfileSettings();}catch(Exception e){error(e);}}closeTaskWindows();if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(store!=null&&!store.root.equals(s.store().root)){if(source!=null&&source!=s.source()){AcademySessionStore.forget(source);source.disableReauthentication();}Thread.ofVirtual().start(()->{PreviewEngine.close();PoiSpreadsheet.close();});cloudDrives.clear();DownloadCenter.INSTANCE.discardProfile(store.root);notifications.clear();technicalQueue.clear();}if(academic!=null)academic.flush();pendingRename=null;renameAfterScan=null;store=s.store();try{profileInfo=OrbitaProfile.open(store.root);}catch(Exception ex){profileInfo=null;error(ex);}if(!Boolean.getBoolean("jw.demo")){GitHubSessionStore.selectProfile(store.root,foreignComputer);if(repositoryBrowser!=null)repositoryBrowser.profileChanged();}offlineProfile=s.offline();externalProfile=Files.isRegularFile(store.root.resolve(".journal/external-profile"),LinkOption.NOFOLLOW_LINKS);downloadProfile.set(store.root);if(source!=null&&source!=s.source()){AcademySessionStore.forget(source);source.disableReauthentication();}source=s.source();if(initialSession==null){operations=new OperationHistory();clipboardHistory=new ClipboardHistory();mutationGate=new Object();}directoryTabs.clear();closedTabs.clear();activeTab=0;secondPath=null;if(secondPanel!=null&&splitView!=null)toggleSecond();secondPanel=null;rightActive=false;all.clear();all.addAll(s.tasks());if(topNotices!=null)topNotices.attach(store.root);if(academic!=null)academic.attach(store.root,all,offlineProfile);current=store.root;back.clear();forward.clear();clipboard=List.of();UiLanguage.display(account,profileInfo!=null&&!profileInfo.name().isBlank()?profileInfo.name():offlineProfile?"Академия ТОП (офлайн)":source==null?(externalProfile?"Профиль Орбиты":Boolean.getBoolean("jw.demo")?"Демо-режим":foreignComputer?"Гостевое пространство":"Локальный профиль"):"Академия ТОП");fillSubjects();restoreTabs();refreshTagFilters();updatePins();loadTemplates();clearFiles();scan();refreshCloudLabels();scheduleBackup();scheduleWorkSync();scheduleAcademyReconnect();startVersionWatcher();scheduleUpdateCheck();if(!extraWindow)PerformanceMetrics.startup("profile");if(newProfile&&!extraWindow&&!foreignComputer)Platform.runLater(()->restoreWorkSyncDrive(s.store()));}
     private void reloadProfileSettings(){try{Theme t=Theme.parse(prefs.get("theme",Theme.GRAPHITE.json()));try{UiLanguage.select(UiLanguage.valueOf(prefs.get("ui.language","MODERN")));}catch(IllegalArgumentException ex){UiLanguage.select(UiLanguage.MODERN);}try{Icons.select(Icons.Pack.valueOf(prefs.get("iconPack","LUCIDE")));}catch(IllegalArgumentException ex){Icons.select(Icons.Pack.LUCIDE);}Icons.weight(prefs.get("iconWeight","regular"));motionSpeed=prefs.getDouble("motionSpeed",1);motion.setSelected(prefs.getBoolean("motion",true));animations.configure(motion.isSelected(),motionSpeed);rename.setSelected(prefs.getBoolean("rename",true));grouping.setSelected(prefs.getBoolean("group",true));tileScale=Math.clamp(prefs.getDouble("tileScale",1),.65,1.5);colorIcons=prefs.getBoolean("colorIcons",true);tileMode=prefs.getBoolean("file.tileMode",true);if(sidebarController!=null)sidebarController.reload();if(backgroundAppearance!=null)backgroundAppearance.reload();apply(t);if(backgroundAppearance!=null)backgroundAppearance.themeChanged(t);WorkspaceBrand.icon(stage,prefs.getBoolean("brand.soviet",false));for(Node n:List.of(rename,grouping,motion))if(n.getParent() instanceof Pane parent)parent.getChildren().remove(n);pages.remove("Настройки");cloudLabels.clear();workSyncLabels.clear();if(page.equals("Настройки"))show(page);}catch(Exception e){error(e);}}
     private void saveProfileSettings(){if(store!=null&&!extraWindow&&!Boolean.getBoolean("jw.demo")&&!skipProfileSettingsSave)try{ProfilePreferences.save(store.root,prefs);}catch(Exception e){System.err.println("Orbita: could not save profile preferences: "+e.getClass().getSimpleName());}}
-    private void scheduleAcademyReconnect(){if(extraWindow||Boolean.getBoolean("jw.demo"))return;if(academyReconnect==null){academyReconnect=new Timeline(new KeyFrame(Duration.minutes(2),e->reconnectAcademy(false)));academyReconnect.setCycleCount(Animation.INDEFINITE);academyReconnect.play();}if(offlineProfile&&source==null)Platform.runLater(()->reconnectAcademy(false));}
-    private void reconnectAcademy(boolean requested){if(store==null||busy||source!=null||!offlineProfile||foreignComputer||!AcademySessionStore.available(store.root)){if(requested){if(source!=null)sync();else if(!busy)login();}return;}var ws=store;work("Восстановление сессии…",()->{try{return AcademySessionStore.restore(ws.root);}catch(TopAcademySource.AuthException ex){AcademySessionStore.clear(ws.root);return null;}},src->{if(store!=ws)return;if(src==null){fillSubjects();showNotice("Сессия истекла. Войдите в Академию повторно в настройках профиля");return;}source=src;offlineProfile=false;refreshCloudLabels();UiLanguage.display(account,profileInfo!=null&&!profileInfo.name().isBlank()?profileInfo.name():"Академия ТОП");fillSubjects();sync();},ex->{if(requested)error(ex);else UiLanguage.display(status,"Офлайн: сохранённые задания доступны");});}
-    private boolean canChangeProfile(){if(busy||workSyncThread!=null||DownloadCenter.INSTANCE.hasActive()||windows.size()>1||!BACKUPS.isEmpty()||driveTabs.values().stream().anyMatch(CloudExplorer::inProgress)||!submissionWindows.isEmpty()){showNotice("Завершите операции и закройте дополнительные окна");return false;}if(editor!=null&&!editor.requestClose())return false;if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(backgroundAppearance!=null&&backgroundAppearance.editing()){showNotice("Сначала завершите редактирование оформления");return false;}return true;}
+    private void scheduleAcademyReconnect(){
+        if(extraWindow||Boolean.getBoolean("jw.demo"))return;
+        if(academyReconnect==null){
+            academyReconnect=new Timeline(new KeyFrame(Duration.minutes(AcademyPoll.INTERVAL_MINUTES),e->pollAcademy()));
+            academyReconnect.setCycleCount(Animation.INDEFINITE);
+        }
+        if(academyPollRetry!=null)academyPollRetry.stop();
+        academyLoginRequired=false;
+        academyReconnect.playFromStart();
+        if(offlineProfile&&source==null)Platform.runLater(()->reconnectAcademy(false));
+    }
+    private void pollAcademy(){
+        if(closed||store==null||loginPageVisible||academyLoginRequired||(source==null&&!offlineProfile))return;
+        if(busy||AcademyPoll.running(store.root)){
+            if(academyPollRetry==null){academyPollRetry=new PauseTransition(Duration.seconds(15));academyPollRetry.setOnFinished(e->pollAcademy());}
+            academyPollRetry.playFromStart();return;
+        }
+        if(source!=null)sync(true);else reconnectAcademy(false);
+    }
+    private <T> void academyJob(WorkspaceStore ws,boolean background,Callable<T> job,Consumer<T> success,Consumer<Throwable> failure){
+        if(busy||!AcademyPoll.tryStart(ws.root))return;
+        if(!background)UiLanguage.display(status,"Синхронизация Академии…");
+        Object gate=mutationGate;
+        academyJobThread=Thread.ofVirtual().start(()->{
+            T result=null;Throwable problem=null;
+            try{synchronized(gate){result=job.call();}}catch(Exception ex){problem=ex;}
+            T value=result;Throwable error=problem;
+            Platform.runLater(()->{
+                AcademyPoll.finish(ws.root);academyJobThread=null;
+                if(closed||store!=ws)return;
+                try{if(error==null)success.accept(value);else failure.accept(error);}catch(Exception ex){failure.accept(ex);}
+            });
+        });
+    }
+    private CloudDrive primaryAcademyDrive(){
+        if(profileInfo==null||profileInfo.primaryProvider().isBlank())return null;
+        return cloudDrives.values().stream().filter(d->d.config.provider().name().equals(profileInfo.primaryProvider())).findFirst().orElse(null);
+    }
+    private void reconnectAcademy(boolean requested){
+        if(store==null||busy||AcademyPoll.running(store.root))return;
+        if(source!=null){if(requested)sync();return;}
+        if(academyLoginRequired){if(requested)login();return;}
+        var ws=store;var drive=primaryAcademyDrive();boolean temporary=foreignComputer;
+        boolean local=!temporary&&AcademySessionStore.available(ws.root);
+        if(!offlineProfile||!local&&drive==null){if(requested)login();return;}
+        academyJob(ws,!requested,()->{
+            if(local)try{return AcademySessionStore.restore(ws.root);}catch(TopAcademySource.AuthException expired){AcademySessionStore.clear(ws.root);}
+            if(drive!=null){var bound=verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);
+                return CloudAcademySession.restore(CloudAcademySession.cloud(drive,folders.system()),bound,ws.root,temporary);}
+            return null;
+        },src->{
+            if(src==null){academyLoginRequired=true;fillSubjects();showNotice("Для восстановления Академии войдите повторно в настройках профиля");return;}
+            academyLoginRequired=false;activateCloudAcademy(src);
+        },ex->{
+            if(ex instanceof TopAcademySource.AuthException){academyLoginRequired=true;showNotice("Данные входа в Академию больше не действуют. Войдите повторно в настройках профиля.");}
+            else if(requested)showNotice("Не удалось подключиться к Академии. Сохранённые задания доступны.");
+        });
+    }
+    private boolean canChangeProfile(){if(busy||store!=null&&AcademyPoll.running(store.root)||workSyncThread!=null||DownloadCenter.INSTANCE.hasActive()||windows.size()>1||!BACKUPS.isEmpty()||driveTabs.values().stream().anyMatch(CloudExplorer::inProgress)||!submissionWindows.isEmpty()){showNotice("Завершите операции и закройте дополнительные окна");return false;}if(editor!=null&&!editor.requestClose())return false;if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(backgroundAppearance!=null&&backgroundAppearance.editing()){showNotice("Сначала завершите редактирование оформления");return false;}return true;}
     private Path localRoot(){return WorkspaceBrand.root(prefs,false).resolve("Local");}
     private boolean signedIn(){return source!=null||offlineProfile||externalProfile||foreignComputer;}
     private void profileActions(MenuButton menu){
@@ -215,12 +274,13 @@ public final class FxWorkspace extends Application {
     private Dialog<ButtonType> academyDialog;
     private OrbitaProfile profileInfo;
     private void dismissWelcome(){if(academyDialog!=null){academyDialog.close();academyDialog=null;}activeLoginView=null;if(!loginPageVisible)return;loginPageVisible=false;root.setLeft(sidebarController.host);setWelcomeControls(false);}
-    private void login(boolean welcome){
-        if(busy)return;if(source!=null){showNotice("Учебный журнал уже подключён");return;}if(!canChangeProfile())return;
+    private void login(boolean welcome){login(welcome,false);}
+    private void login(boolean welcome,boolean renew){
+        if(busy)return;if(source!=null&&!renew){showNotice("Учебный журнал уже подключён");return;}if(!canChangeProfile())return;
         boolean full=welcome||store==null;
-        CloudDrive primaryDrive=!full&&!foreignComputer&&externalProfile&&profileInfo!=null&&GitHubSessionStore.supported()
+        CloudDrive primaryDrive=!full&&!foreignComputer&&profileInfo!=null
             ?cloudDrives.values().stream().filter(d->d.config.provider().name().equals(profileInfo.primaryProvider())).findFirst().orElse(null):null;
-        LoginView view=new LoginView(full,foreignComputer,store!=null&&(externalProfile||offlineProfile||foreignComputer),
+        LoginView view=new LoginView(full,foreignComputer,store!=null&&(externalProfile||offlineProfile||foreignComputer||renew),
             c->{if(activeLoginView!=null)activeLoginView.pending("Вход в электронный журнал…",false);loginAcademy(c.username(),c.password(),c.shared(),c.remember(),c.automatic()?primaryDrive:null);},
             c->cloudSignIn(c.provider(),c.shared(),false,c.restore()),temporary->{
                 if(temporary){if(activeLoginView!=null)activeLoginView.pending("Открытие временного пространства…",false);work("Открытие рабочего пространства…",()->{Path folder=WorkspaceBrand.root(prefs,false).resolve("Temporary");Files.createDirectories(folder);return new Session(new WorkspaceStore(Files.createTempDirectory(folder,"session-")),null,List.of());},session->{foreignComputer=true;prefs.remove("lastProfileRoot");install(session);show("Директории");},ex->loginFailure("Не удалось создать временное пространство."));}
@@ -239,30 +299,25 @@ public final class FxWorkspace extends Application {
     }
     private void loginFailure(String message){if(activeLoginView!=null)activeLoginView.fail(message);else showNotice(message);}
     private void loginAcademy(String name,String secret,boolean shared,boolean remember,CloudDrive automaticDrive){
-        var enrollment=new java.util.concurrent.atomic.AtomicReference<CloudAcademyCredentials.Enrollment>();
-        WorkspaceStore existing=(externalProfile||offlineProfile||foreignComputer)&&(!shared||foreignComputer)?store:null;boolean persist=remember&&!shared;
+        var enrollment=new java.util.concurrent.atomic.AtomicReference<Boolean>();
+        WorkspaceStore existing=(externalProfile||offlineProfile||foreignComputer||source!=null)&&(!shared||foreignComputer)?store:null;boolean persist=remember&&!shared;
         work("Авторизация…",()->{TopAcademySource src=TopAcademySource.login(name,secret);Path profileRoot=existing!=null?existing.root:WorkspaceBrand.root(prefs,false).resolve(Disk.key(name).substring(0,12));
             if(shared&&existing==null){Path temp=WorkspaceBrand.root(prefs,false).resolve("Temporary");Files.createDirectories(temp);profileRoot=Files.createTempDirectory(temp,"session-");}
             WorkspaceStore ws=new WorkspaceStore(profileRoot);Path binding=ws.root.resolve(".journal/academy-account");String identity=Disk.key(name.strip());
             if(Files.exists(binding,LinkOption.NOFOLLOW_LINKS)&&!Files.readString(binding).equals(identity))throw new IOException("К профилю уже подключён другой журнал. Сначала отвяжите его.");
             if(!Files.exists(binding,LinkOption.NOFOLLOW_LINKS))Files.writeString(binding,identity,StandardOpenOption.CREATE_NEW);
             try{AcademySessionStore.attach(ws.root,src,name,secret,persist,shared);}catch(Exception ex){Platform.runLater(()->showNotice("Сессия Академии не сохранена: защищённое хранилище недоступно"));}
-            if(persist&&existing!=null&&automaticDrive!=null){
+            if(!shared&&existing!=null&&automaticDrive!=null){
                 try{
                     var profile=verifiedPrimary(ws,automaticDrive);
                     var folders=automaticDrive.workspaceFolders(false);
-                    var remote=CloudAcademyCredentials.cloud(automaticDrive,folders.system(),false);
-                    enrollment.set(CloudAcademyCredentials.enrollIfAbsent(remote,profile,ws.root,name,secret));
-                    if(enrollment.get()==CloudAcademyCredentials.Enrollment.ENABLED)prefs.putBoolean("academy.trusted."+profile.id(),true);
-                }catch(Exception ignored){enrollment.set(CloudAcademyCredentials.Enrollment.UNAVAILABLE);}
+                    CloudAcademySession.save(CloudAcademySession.cloud(automaticDrive,folders.system()),profile,ws.root,src.sessionToken(),name,secret);
+                    enrollment.set(true);
+                }catch(Exception ignored){enrollment.set(false);}
             }
             if(!persist)AcademySessionStore.clear(ws.root);List<Homework> h;try{h=ws.cachedHomework();}catch(IOException ex){h=AcademicStore.open(ws.root).cachedHomework();}return new Session(ws,src,h);
         },session->{foreignComputer=shared;prefs.putBoolean("welcomeCompleted",true);if(shared)prefs.remove("lastProfileRoot");else prefs.put("lastProfileRoot",session.store().root.toString());install(session);show("Задания");
-            if(enrollment.get()!=null)showNotice(switch(enrollment.get()){
-                case ENABLED -> "Автовход в Академию включён на этом ПК";
-                case EXISTS -> "На диске уже есть данные входа. Для их замены откройте настройки диска.";
-                case UNAVAILABLE -> "Вы вошли в Академию. Включить автовход через диск не удалось.";
-            });
+            if(enrollment.get()!=null)showNotice(enrollment.get()?"Автовход в Академию через облачный профиль включён":"Вы вошли в Академию. Сохранить облачную сессию не удалось.");
             sound(NotificationSounds.Event.AUTH_SUCCESS);Platform.runLater(this::sync);},ex->loginFailure(ex instanceof TopAcademySource.AuthException?"Не удалось войти. Проверьте логин и пароль журнала.":"Не удалось подключиться к журналу или открыть профиль. Проверьте сеть и повторите попытку."));
     }
     private void logout(){if(store==null||!canChangeProfile())return;saveProfileSettings();var ws=store;if(academic!=null)academic.flush();if(source==null&&!offlineProfile&&!foreignComputer&&!externalProfile){showNotice("Вы уже в локальном профиле");return;}Path base=WorkspaceBrand.root(prefs,false).toAbsolutePath().normalize();boolean owned=ws.root.getParent()!=null&&(ws.root.getParent().equals(base)&&ws.root.getFileName().toString().matches("[0-9a-f]{12}|[0-9a-f]{32}")||ws.root.getParent().equals(base.resolve("Temporary"))&&ws.root.getFileName().toString().startsWith("session-"));if(!foreignComputer&&!prefs.getBoolean("logout.offer."+Disk.key(ws.root.toString()).substring(0,12),true)){leaveProfile();return;}if(!owned){if(confirm("Выйти","Локальные файлы останутся доступны через Проводник. Этот каталог не управляется автоматической очисткой."))leaveProfile();return;}work("Подсчёт файлов…",()->ProfileCleanup.inspect(ws.root),plan->showLogout(plan,ws));}
@@ -284,7 +339,44 @@ public final class FxWorkspace extends Application {
         if(!selected.isEmpty()&&!confirm("Удалить выбранные файлы?",clearGuest?"Временный профиль вместе со всеми файлами и данными входа будет удалён с этого компьютера.":plan.count(selected)+" файлов будут удалены без перемещения в корзину."))return;
         closeTaskWindows();if(academic!=null)academic.detach();if(topNotices!=null)topNotices.close();AcademicStore.forget(ws.root);AcademicNotices.forget(ws.root);saveTabs();root.setDisable(true);work("Очистка профиля…",()->{Path temporary=null;try{WorkspaceArchive archive=archiveEngine();Path zip=dest;if(zip==null&&drive!=null){temporary=Files.createTempDirectory("orbita-exit-");zip=temporary.resolve("backup.zip");}if(zip!=null){archive.create(zip,ws.root,true);if(!archive.verify(zip))throw new IOException("Резервная копия не подтверждена");if(drive!=null)drive.backup(zip);}return ProfileCleanup.execute(plan,selected);}finally{if(temporary!=null)PreviewProcess.removeTree(temporary);}},count->{root.setDisable(false);skipProfileSettingsSave=selected.contains(ProfileCleanup.Category.SETTINGS);showNotice("Удалено файлов: "+count);leaveProfile(clearGuest);},ex->{root.setDisable(false);try{var recovered=new WorkspaceStore(ws.root);install(new Session(recovered,source,recovered.cachedHomework(),offlineProfile));}catch(Exception recovery){ex.addSuppressed(recovery);}error(ex);});}
     private void offline(){if(busy)return;DirectoryChooser chooser=new DirectoryChooser();UiLanguage.title(chooser,"Выберите ранее использованный профиль Орбиты");File f=pickDirectory(chooser);if(f==null)return;work("Открытие локального профиля…",()->{Path p=f.toPath();if(!Files.isRegularFile(p.resolve(".journal/academic.json"),LinkOption.NOFOLLOW_LINKS))throw new IOException("В каталоге нет сохранённых данных планировщика");WorkspaceStore ws=new WorkspaceStore(p);return new Session(ws,null,ws.cachedHomework(),true);},this::install);}
-    private void sync(){if(source==null){if(offlineProfile)reconnectAcademy(true);else status.setText("Подключите Академию ТОП для синхронизации");return;}var src=source;var ws=store;List<Homework> previous=List.copyOf(all);work("Синхронизация…",()->{src.refresh();var snapshot=src.homeworkSnapshot();var h=snapshot.merge(previous);prepare(ws,h);ws.saveHomework(h);for(Homework task:snapshot.items())if(task.status()==HomeworkStatus.review||task.status()==HomeworkStatus.done)SubmissionHistory.observe(ws.root,task.id());return snapshot;},snapshot->{if(snapshot.complete())snapshot.items().forEach(task->retryChecked.add(task.id()));var h=snapshot.merge(previous);List<Homework> before=List.copyOf(all);Set<String> ids=new HashSet<>(all.stream().map(Homework::id).toList());long added=h.stream().filter(x->!ids.contains(x.id())).count();all.clear();all.addAll(h);if(academic!=null)academic.sync(all);fillSubjects();if(added==0)sound(NotificationSounds.Event.SYNC_COMPLETE);if(topNotices!=null)topNotices.synced(before,h,snapshot.complete());if(!snapshot.complete())Platform.runLater(()->showNotice("Список заданий загружен частично; прежние дедлайны сохранены"));},ex->{if(store==ws&&source==src&&ex instanceof TopAcademySource.AuthException){src.disableReauthentication();source=null;offlineProfile=true;try{AcademySessionStore.clear(ws.root);}catch(IOException clear){ex.addSuppressed(clear);}fillSubjects();showNotice("Сессия Академии истекла. Войдите повторно в настройках профиля");}else error(ex);});}
+    private void sync(){sync(false);}
+    private void sync(boolean background){
+        if(store==null||busy||AcademyPoll.running(store.root))return;
+        if(source==null){if(offlineProfile)reconnectAcademy(!background);else if(!background)status.setText("Подключите Академию ТОП для синхронизации");return;}
+        var src=source;var ws=store;String beforeToken=src.sessionToken();CloudDrive sessionDrive=primaryAcademyDrive();
+        List<Homework> previous=List.copyOf(all);
+        academyJob(ws,background,()->{
+            src.refresh();var snapshot=src.homeworkSnapshot();
+            if(sessionDrive!=null&&!beforeToken.equals(src.sessionToken()))try{
+                var bound=verifiedPrimary(ws,sessionDrive);var folders=sessionDrive.workspaceFolders(false);
+                CloudAcademySession.refresh(CloudAcademySession.cloud(sessionDrive,folders.system()),bound,ws.root,src.sessionToken());
+            }catch(Exception ignored){/* renewal does not invalidate working local session */}
+            var h=snapshot.merge(previous);prepare(ws,h);ws.saveHomework(h);
+            for(Homework task:snapshot.items())if(task.status()==HomeworkStatus.review||task.status()==HomeworkStatus.done)SubmissionHistory.observe(ws.root,task.id());
+            return snapshot;
+        },snapshot->{
+            if(source!=src)return;
+            if(snapshot.complete())snapshot.items().forEach(task->retryChecked.add(task.id()));
+            var h=snapshot.merge(previous);List<Homework> before=List.copyOf(all);
+            Set<String> ids=new HashSet<>(all.stream().map(Homework::id).toList());long added=h.stream().filter(x->!ids.contains(x.id())).count();
+            all.clear();all.addAll(h);if(academic!=null)academic.sync(all);fillSubjects();
+            if(!background&&added==0)sound(NotificationSounds.Event.SYNC_COMPLETE);
+            if(topNotices!=null)topNotices.synced(before,h,snapshot.complete());
+            if(!background){if(!snapshot.complete())showNotice("Список заданий загружен частично; прежние дедлайны сохранены");else UiLanguage.display(status,"Задания обновлены");}
+        },ex->{
+            if(source!=src)return;
+            if(ex instanceof TopAcademySource.AuthException){
+                boolean hadCredentials=AcademySessionStore.active(src)!=null;
+                AcademySessionStore.forget(src);src.disableReauthentication();source=null;offlineProfile=true;
+                try{AcademySessionStore.clear(ws.root);}catch(IOException ignored){}
+                fillSubjects();
+                // A failed password renewal must not be repeated every five minutes.
+                if(hadCredentials){academyLoginRequired=true;showNotice("Данные входа в Академию больше не действуют. Войдите повторно в настройках профиля.");}
+                else if(sessionDrive!=null)reconnectAcademy(false);
+                else{academyLoginRequired=true;showNotice("Сессия Академии истекла. Войдите повторно в настройках профиля");}
+            }else if(!background)showNotice("Не удалось обновить задания. Сохранённые данные доступны.");
+        });
+    }
     private static final java.time.format.DateTimeFormatter TASK_DATE=java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu");
     private static String taskDate(LocalDate due,String missing){return due==null?missing:TASK_DATE.format(due);}
     private TableColumn<Homework,LocalDate> dueColumn(){
@@ -368,13 +460,12 @@ public final class FxWorkspace extends Application {
         Button suggest=localizedButton("Подобрать файлы","search",()->work("Поиск работ…",()->AssignmentMatcher.find(ws.root,h,ws.boundPaths(h.id())),matches->{if(matches.isEmpty()){showNotice("Подходящие файлы не найдены");return;}Dialog<ButtonType> picker=new Dialog<>();styleDialog(picker);picker.setTitle("Подходящие файлы");ListView<AssignmentMatcher.Match> recommendations=new ListView<>();recommendations.getItems().setAll(matches);recommendations.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);picker.getDialogPane().setContent(new VBox(8,new Label("Выберите файлы для добавления к черновику"),recommendations));picker.getDialogPane().getButtonTypes().addAll(ButtonType.OK,ButtonType.CANCEL);if(picker.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK)for(var match:recommendations.getSelectionModel().getSelectedItems())if(!files.getItems().contains(match.path()))files.getItems().add(match.path());}));
         Button remove=localizedButton("Убрать", "trash-2",()->files.getItems().removeAll(List.copyOf(files.getSelectionModel().getSelectedItems())));Button inspect=localizedButton("Просмотр","eye",()->{Path path=files.getSelectionModel().getSelectedItem();if(path!=null&&Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))previewPath(path,"",true);});inspect.disableProperty().bind(files.getSelectionModel().selectedItemProperty().isNull());files.setOnMouseClicked(e->{if(e.getClickCount()==2&&!files.getSelectionModel().isEmpty())inspect.fire();});
         TextArea answer=new TextArea();UiLanguage.prompt(answer,"Текст ответа");answer.setPrefRowCount(4);answer.setWrapText(true);
-        TextField hours=new TextField("0"),minutes=new TextField("30");hours.setPrefColumnCount(4);minutes.setPrefColumnCount(4);
+        TextField hours=new TextField(),minutes=new TextField();hours.setPrefColumnCount(4);minutes.setPrefColumnCount(4);
         var rating=new javafx.beans.property.SimpleIntegerProperty(saved.rating());HBox stars=new HBox(8);stars.setAlignment(Pos.CENTER);for(int i=1;i<=5;i++){int n=i;Button star=new Button(rating.get()>=n?"★":"☆");star.setAccessibleText(n+" из 5");star.getStyleClass().add("review-star");star.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("selected"),rating.get()>=n);rating.addListener((o,a,b)->{star.setText(b.intValue()>=n?"★":"☆");star.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("selected"),b.intValue()>=n);});star.setOnAction(e->rating.set(n));stars.getChildren().add(star);}Set<Integer> tags=new LinkedHashSet<>(saved.tags());FlowPane chips=new FlowPane(6,6);String[] feedback={"Всё круто!","Всё понятно!","Скучно :( ","Задание слишком сложное","Мне нравится","Не понятно, но нужно было сделать","Задание слишком простое"};for(int i=0;i<feedback.length;i++){int id=i+1;ToggleButton chip=new ToggleButton(feedback[i]);chip.getStyleClass().add("review-chip");chip.setSelected(tags.contains(id));chip.setOnAction(e->{if(chip.isSelected())tags.add(id);else tags.remove(id);});chips.getChildren().add(chip);}TextArea comment=new TextArea(saved.comment());comment.setPrefRowCount(2);UiLanguage.prompt(comment,"Отзыв о задании (необязательно)");InlineExpander commentBlock=new InlineExpander("Оставить комментарий",comment,!saved.comment().isBlank(),()->theme,animations);for(String file:saved.files())try{files.getItems().add(Path.of(file));}catch(RuntimeException ignored){}answer.setText(saved.answer());timeField(hours,saved.hours(),"submission-hours");timeField(minutes,saved.minutes(),"submission-minutes");answer.setId("submission-answer");answer.getStyleClass().add("submission-response");comment.getStyleClass().add("submission-response");files.getStyleClass().add("submission-drop");VBox dropHint=new VBox(8,Icons.icon("file-up",36),localizedLabel("Перетащите файлы сюда или выберите их","muted"));dropHint.setAlignment(Pos.CENTER);dropHint.setOnMouseClicked(e->{if(e.getButton()==MouseButton.PRIMARY)add.fire();});files.setPlaceholder(dropHint);
         Label info=localizedLabel("Несколько файлов или TXT/CSV будут упакованы в ZIP. Файлы не изменяются.","muted");info.setWrapText(true);
-        FlowPane timePresets=new FlowPane(6,6);for(int duration:new int[]{15,30,45,60,90,120}){Button preset=new Button(duration+" мин");preset.setOnAction(e->{hours.setText(String.format(Locale.ROOT,"%02d",duration/60));minutes.setText(String.format(Locale.ROOT,"%02d",duration%60));});timePresets.getChildren().add(preset);}
         VBox content=new VBox(10,label(h.subject(),"muted"),label(h.title(),"section-title"),label("Срок сдачи: "+taskDate(h.due(),"—"),"muted"),localizedLabel("Вложения","section-title"),OrbitaFiles.selectionLayer(files),new FlowPane(8,8,add,remove,inspect,suggest),info,localizedLabel("Текстовый ответ",null),answer);
         Label ratingQuestion=localizedLabel("Насколько полученных знаний было достаточно для выполнения задания?",null);ratingQuestion.setWrapText(true);
-        VBox feedbackContent=new VBox(10,row(localizedLabel("Часы",null),hours,localizedLabel("Минуты",null),minutes),timePresets,ratingQuestion,stars,chips,commentBlock);
+        VBox feedbackContent=new VBox(10,row(localizedLabel("Часы",null),hours,localizedLabel("Минуты",null),minutes),ratingQuestion,stars,chips,commentBlock);
         ResponsiveTaskDetail submissionBody=new ResponsiveTaskDetail(content,feedbackContent);submissionBody.setId("submission-responsive");ScrollPane submissionScroll=new ScrollPane(submissionBody);submissionScroll.setFitToWidth(true);submissionScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);submissionScroll.setPrefViewportHeight(620);d.getDialogPane().setContent(submissionScroll);d.getDialogPane().setPrefWidth(590);
         ButtonType send=new ButtonType(UiLanguage.text("Отправить"),ButtonBar.ButtonData.OK_DONE);d.getDialogPane().getButtonTypes().addAll(send,ButtonType.CANCEL);
         var draft=new java.util.concurrent.atomic.AtomicReference<ru.javajournal.core.service.WorkSubmission.Form>();d.getDialogPane().lookupButton(send).addEventFilter(javafx.event.ActionEvent.ACTION,e->{try{if(store!=ws)throw new IllegalStateException("Профиль изменился");var currentTask=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);var decision=SubmissionAccess.assess(currentTask,source!=null,busy);if(!decision.enabled())throw new IllegalStateException(decision.explanation());if(rating.get()==0)throw new IllegalArgumentException("Выберите оценку задания");draft.set(new ru.javajournal.core.service.WorkSubmission.Form(h.id(),h.type(),List.copyOf(files.getItems()),answer.getText(),Integer.parseInt(hours.getText()),Integer.parseInt(minutes.getText()),rating.get(),List.copyOf(tags),comment.getText()));if(!confirm("Отправить работу",(currentTask.status()==HomeworkStatus.deleted?decision.explanation()+"\n\n":"")+"Отправить выбранные файлы и ответ в Академию ТОП?"))e.consume();}catch(RuntimeException ex){error(ex);e.consume();}});
@@ -510,7 +601,7 @@ public final class FxWorkspace extends Application {
     static void timeField(TextField field,String initial,String id){
         field.setId(id);field.setAlignment(Pos.CENTER);field.setPrefColumnCount(3);
         field.setTextFormatter(new TextFormatter<String>(change->change.getControlNewText().matches("[0-9]{0,2}")?change:null));
-        Runnable pad=()->{String value=field.getText();if(value.length()<2)field.setText(value.isEmpty()?"00":"0"+value);};
+        Runnable pad=()->{String value=field.getText();if(value.length()==1)field.setText("0"+value);};
         field.setText(initial);pad.run();
         field.focusedProperty().addListener((o,old,focused)->{if(!focused)pad.run();else Platform.runLater(()->{if(field.isFocused()&&!field.isPressed())field.selectAll();});});
         field.setOnAction(e->{pad.run();field.selectAll();});
@@ -906,7 +997,7 @@ public final class FxWorkspace extends Application {
             access.setId("account-drive-access");access.setSelected(diskConfig.configured());
             access.setDisable(!diskConfig.configured());
             Label purpose=cloudHint(guestLink?"Вы останетесь в Академии. Связь с аккаунтом и доступ к диску действуют только до выхода.":
-                link?"Через этот аккаунт можно будет открыть текущий профиль. Файлы разных профилей не объединяются.":
+                link?"Через этот аккаунт можно будет открыть текущий профиль. Данные входа в Академию сохранятся на основном диске, если он ещё не подключён. Файлы разных профилей не объединяются.":
                 "Орбита сможет найти на диске настройки, заметки и сохранённый вход в Академию.");
             Label details=cloudHint(!diskConfig.configured()?"Диск недоступен в этой сборке. Можно войти без него.":
                 "Браузер запросит разрешение на доступ к файлам. Снимите отметку, чтобы войти без диска.");
@@ -931,7 +1022,7 @@ public final class FxWorkspace extends Application {
                 return new CloudLogin(null,drive,provider,linked);}
             Path profile=temporary?null:CloudProfiles.resolve(base,provider,id.id());if(temporary){Path folder=base.resolve("Temporary");Files.createDirectories(folder);profile=folder.resolve("session-"+UUID.randomUUID());}
             CloudDrive drive=restore?new CloudDrive(config,token):null;
-            if(drive!=null&&!temporary)prepareDrive(drive);
+            if(drive!=null)prepareDrive(drive);
             if(drive!=null&&!Files.exists(profile,LinkOption.NOFOLLOW_LINKS)){
                 var folders=drive.existingWorkspaceFolders();if(folders.isPresent()){
                     var remote=ProfileRevisions.cloud(drive,folders.get().system());var revision=ProfileRevisions.head(remote);
@@ -943,7 +1034,7 @@ public final class FxWorkspace extends Application {
             if(drive!=null)try{CloudProfiles.save(ws.root,provider,token,temporary);}catch(Exception ex){Platform.runLater(()->showNotice("Сессия диска доступна только до выхода"));}
             List<Homework> tasks=ws.cachedHomework();TopAcademySource src=null;
             if(!temporary&&AcademySessionStore.available(ws.root))try{src=AcademySessionStore.restore(ws.root);}catch(Exception ignored){}
-            if(src==null&&drive!=null&&!temporary&&CloudAcademyCredentials.hasDeviceKey(ws.root))try{
+            if(src==null&&drive!=null)try{
                 var bound=OrbitaProfile.open(ws.root);
                 CloudDrive primary=null;
                 if(bound.primaryProvider().equals(provider.name())&&bound.primaryId().equals(id.id()))primary=drive;
@@ -958,12 +1049,41 @@ public final class FxWorkspace extends Application {
                 }
                 if(primary!=null){
                     var folders=primary.existingWorkspaceFolders();
-                    if(folders.isPresent())src=CloudAcademyCredentials.restore(CloudAcademyCredentials.cloud(primary,folders.get().system()),bound,ws.root,temporary);
+                    if(folders.isPresent()){
+                        String system=folders.get().system();
+                        try{src=CloudAcademySession.restore(CloudAcademySession.cloud(primary,system),bound,ws.root,temporary);}
+                        catch(TopAcademySource.AuthException expired){/* normal re-login below */}
+                        if(src==null&&!temporary&&CloudAcademyCredentials.hasDeviceKey(ws.root))
+                            src=CloudAcademyCredentials.restore(CloudAcademyCredentials.cloud(primary,system),bound,ws.root,false);
+                    }
                 }
-            }catch(Exception ex){Platform.runLater(()->showNotice("Войдите в журнал на этом компьютере или разблокируйте сохранённый вход в настройках диска."));}
+            }catch(Exception ex){Platform.runLater(()->showNotice("Не удалось восстановить сессию Академии. Войдите в учебный журнал повторно."));}
+            if(src!=null&&drive!=null&&!temporary)try{
+                var credentials=AcademySessionStore.active(src);var bound=OrbitaProfile.open(ws.root);
+                if(credentials!=null&&bound.primaryProvider().equals(provider.name())&&bound.primaryId().equals(id.id())){
+                    var folders=drive.existingWorkspaceFolders();
+                    if(folders.isPresent()){
+                        var remote=CloudAcademySession.cloud(drive,folders.get().system());
+                        var saved=CloudAcademySession.read(remote,bound,ws.root);
+                        if(saved!=null&&!saved.renewable())CloudAcademySession.save(remote,bound,ws.root,src.sessionToken(),credentials.username(),credentials.password());
+                    }
+                }
+            }catch(Exception ignored){/* do not disrupt an active Academy session */}
             return new CloudLogin(new Session(ws,src,tasks,src==null&&(!tasks.isEmpty()||AcademySessionStore.available(ws.root))),drive,provider,null);
-        },result->{if(link){if(store!=previous)return;profileInfo=result.linkedProfile();if(result.drive()!=null)cloudDrives.put(provider,result.drive());refreshCloudLabels();showNotice(guestLink?"Аккаунт подключён на время гостевого сеанса":"Аккаунт связан с профилем");return;}Session session=result.session();foreignComputer=temporary;prefs.putBoolean("welcomeCompleted",true);if(temporary)prefs.remove("lastProfileRoot");else prefs.put("lastProfileRoot",session.store().root.toString());install(session);if(result.drive()!=null){cloudDrives.put(provider,result.drive());refreshCloudLabels();}show("Директории");if(session.source()!=null)Platform.runLater(this::sync);else Platform.runLater(this::offerAcademy);},ex->{if(activeLoginView!=null&&!link)loginFailure(oauthCancel.get()?"Авторизация отменена. Выберите способ входа.":ex instanceof CloudOAuth.TokenFailure?ex.getMessage():"Не удалось завершить вход через "+provider.identity+". Проверьте доступ и повторите попытку.");else if(ex instanceof java.io.InterruptedIOException&&oauthCancel.get())showNotice("Авторизация отменена");else error(ex);});
+        },result->{if(link){if(store!=previous)return;profileInfo=result.linkedProfile();if(result.drive()!=null)cloudDrives.put(provider,result.drive());refreshCloudLabels();showNotice(guestLink?"Аккаунт подключён на время гостевого сеанса":"Аккаунт связан с профилем");if(!guestLink&&result.drive()!=null)seedCloudProfile(previous,result.drive(),()->{
+                    if(store==previous&&source!=null&&profileInfo!=null&&profileInfo.primaryProvider().equals(provider.name()))
+                        savePortableAcademySession(previous,result.drive(),source);
+                });return;}Session session=result.session();foreignComputer=temporary;prefs.putBoolean("welcomeCompleted",true);if(temporary)prefs.remove("lastProfileRoot");else prefs.put("lastProfileRoot",session.store().root.toString());install(session);if(result.drive()!=null){cloudDrives.put(provider,result.drive());refreshCloudLabels();}show("Директории");Runnable afterLogin=()->{if(store!=session.store())return;if(session.source()!=null)Platform.runLater(this::sync);else Platform.runLater(this::offerAcademy);};if(result.drive()!=null&&!temporary)seedCloudProfile(session.store(),result.drive(),afterLogin);else afterLogin.run();},ex->{if(activeLoginView!=null&&!link)loginFailure(oauthCancel.get()?"Авторизация отменена. Выберите способ входа.":ex instanceof CloudOAuth.TokenFailure?ex.getMessage():"Не удалось завершить вход через "+provider.identity+". Проверьте доступ и повторите попытку.");else if(ex instanceof java.io.InterruptedIOException&&oauthCancel.get())showNotice("Авторизация отменена");else error(ex);});
         cancellation=oauthCancel;noticeCancel.setDisable(false);noticeCancel.setVisible(true);
+    }
+    private void seedCloudProfile(WorkspaceStore ws,CloudDrive drive,Runnable done){
+        if(store!=ws||foreignComputer||profileInfo==null||!profileInfo.primaryProvider().equals(drive.config.provider().name())){done.run();return;}
+        saveProfileSettings();if(academic!=null)academic.flush();var archive=archiveEngine();
+        work("Подготовка облачного профиля…",()->{
+            var profile=verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);
+            drive.requirePrivateSyncFolder(folders.system());
+            return ProfileRevisions.seed(ProfileRevisions.cloud(drive,folders.system()),ws.root,archive,profile);
+        },ignored->done.run(),ex->{showNotice("Профиль открыт. Не удалось подготовить облачную копию.");done.run();});
     }
     private void offerAcademy(){if(source!=null||loginPageVisible)return;if(confirm("Подключите учебный журнал","Для использования заданий, оценок, сроков сдачи и материалов преподавателей войдите с логином и паролем электронного журнала Академии ТОП. Подключить сейчас?"))login();}
     private Label cloudHint(String text){
@@ -992,7 +1112,7 @@ public final class FxWorkspace extends Application {
                 new FlowPane(8,8,localizedButton("Создать резервную копию",null,()->cloudBackupDialog(p)),localizedButton("Восстановить",null,()->cloudRestore(p)),localizedButton("Автоматическое резервирование",null,()->cloudAutoSettings(p))),
                 cloudHint("История профиля хранит версии настроек, заметок и заданий на основном диске. Рабочие файлы в них не входят."),
                 new FlowPane(8,8,localizedButton("Сохранить состояние профиля",null,()->publishCloudProfile(p)),localizedButton("История профиля",null,()->restoreCloudProfile(p))),
-                label("Защищённый вход в Академию","section-title"),new FlowPane(8,8,localizedButton("Сохранить вход в Академию в облаке",null,()->cloudAcademyConsent(p)),localizedButton("Разблокировать облачный вход в Академию",null,()->unlockCloudAcademy(p)),localizedButton("Удалить данные входа из облака",null,()->revokeCloudAcademy(p))),
+                label("Защищённый вход в Академию","section-title"),new FlowPane(8,8,localizedButton("Сохранить вход в Академию в облаке",null,()->savePortableAcademy(p)),localizedButton("Восстановить вход в Академию",null,()->restorePortableAcademy(p)),localizedButton("Удалить данные входа из облака",null,()->revokeCloudAcademy(p))),
                 label("Синхронизация рабочих файлов","section-title"),workSyncControls(p));
             var details=new DisclosurePane("Файлы, резервные копии и синхронизация",operations,animations);
             details.visibleProperty().bind(disconnected.not());details.managedProperty().bind(details.visibleProperty());card.getChildren().add(details);v.getChildren().add(card);
@@ -1067,7 +1187,7 @@ public final class FxWorkspace extends Application {
         }
         var config=CloudOAuth.Config.load(p,CloudOAuth.Purpose.DRIVE);
         if(!config.configured())return;
-        boolean restoreAcademy=source==null&&!AcademySessionStore.available(ws.root)&&CloudAcademyCredentials.hasDeviceKey(ws.root);
+        boolean restoreAcademy=source==null&&!AcademySessionStore.available(ws.root);
         work("Подключение основного диска…",()->{
             var token=CloudProfiles.load(ws.root,p,false);
             if(token==null)return null;
@@ -1076,8 +1196,13 @@ public final class FxWorkspace extends Application {
             if(restoreAcademy)try{
                 var folders=drive.existingWorkspaceFolders();
                 if(folders.isPresent()){
-                    var storage=CloudAcademyCredentials.cloud(drive,folders.get().system());
-                    return new RestoredDrive(drive,CloudAcademyCredentials.restore(storage,profile,ws.root,false),false);
+                    String system=folders.get().system();
+                    TopAcademySource journal=null;
+                    try{journal=CloudAcademySession.restore(CloudAcademySession.cloud(drive,system),profile,ws.root,false);}
+                    catch(TopAcademySource.AuthException expired){/* old device vault is optional */}
+                    if(journal==null&&CloudAcademyCredentials.hasDeviceKey(ws.root))
+                        journal=CloudAcademyCredentials.restore(CloudAcademyCredentials.cloud(drive,system),profile,ws.root,false);
+                    return new RestoredDrive(drive,journal,journal==null);
                 }
             }catch(Exception ignored){return new RestoredDrive(drive,null,true);}
             return new RestoredDrive(drive,null,false);
@@ -1217,67 +1342,34 @@ public final class FxWorkspace extends Application {
     private OrbitaProfile verifiedPrimary(WorkspaceStore ws,CloudDrive drive)throws Exception{
         OrbitaProfile profile=OrbitaProfile.open(ws.root);var identity=drive.identity();if(!profile.primaryProvider().equals(drive.config.provider().name())||!profile.primaryId().equals(identity.id()))throw new IOException("Выбранный диск не принадлежит основному аккаунту профиля");return profile;
     }
-    private record AcademyCloudLogin(TopAcademySource source,boolean remembered){}
-    private void cloudAcademyConsent(CloudOAuth.Provider p){
-        if(store==null||busy||foreignComputer||!cloudDrives.containsKey(p))return;WorkspaceStore ws=store;CloudDrive drive=cloudDrives.get(p);
-        Dialog<ButtonType> d=new Dialog<>();styleDialog(d);d.setTitle("Автоматический вход в Академию");
-        TextField username=new TextField();PasswordField password=new PasswordField(),phrase=new PasswordField(),repeat=new PasswordField();
-        username.setPromptText("Логин электронного журнала");password.setPromptText("Пароль электронного журнала");
-        phrase.setPromptText("Отдельная парольная фраза (от 12 символов)");repeat.setPromptText("Повторить парольную фразу");
-        CheckBox portable=new CheckBox("Разрешить перенос с парольной фразой");
-        portable.setSelected(!GitHubSessionStore.supported());portable.setDisable(!GitHubSessionStore.supported());
-        for(var field:List.of(phrase,repeat)){
-            field.visibleProperty().bind(portable.selectedProperty());field.managedProperty().bind(field.visibleProperty());
-        }
-        Label info=label("На личном ПК Windows Орбита запомнит ключ для следующего входа через подключённый диск, в том числе после выхода. На новом ПК понадобится вход в журнал либо заранее заданная фраза. Для удаления ключа отключите облачный вход.","muted");
-        info.setWrapText(true);CheckBox consent=new CheckBox("Разрешаю хранение зашифрованного входа в основном облаке");consent.setWrapText(true);
-        d.getDialogPane().setContent(new VBox(10,info,username,password,portable,phrase,repeat,consent));
-        d.getDialogPane().getButtonTypes().addAll(ButtonType.OK,ButtonType.CANCEL);
-        var invalid=phrase.textProperty().length().lessThan(12).or(phrase.textProperty().length().greaterThan(256))
-            .or(phrase.textProperty().isNotEqualTo(repeat.textProperty())).or(phrase.textProperty().isEqualTo(password.textProperty()));
-        d.getDialogPane().lookupButton(ButtonType.OK).disableProperty().bind(consent.selectedProperty().not()
-            .or(username.textProperty().isEmpty()).or(password.textProperty().isEmpty()).or(portable.selectedProperty().and(invalid)));
-        boolean alreadySaved=Files.exists(ws.root.resolve(".journal/academy-cloud-key.dpapi"));
-        if(alreadySaved)consent.setText("Заменить сохранённый вход на основном диске и обновить ключ этого компьютера");
-        if(d.showAndWait().orElse(ButtonType.CANCEL)!=ButtonType.OK){password.clear();phrase.clear();repeat.clear();return;}
-        boolean usePhrase=portable.isSelected();String name=username.getText(),secret=password.getText();char[] pass=phrase.getText().toCharArray();password.clear();phrase.clear();repeat.clear();
-        work("Проверка и сохранение зашифрованного входа…",()->{
-            try{
-                var profile=verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);
-                var verified=TopAcademySource.login(name,secret);
-                var remote=CloudAcademyCredentials.cloud(drive,folders.system());
-                boolean remembered=usePhrase?CloudAcademyCredentials.save(remote,profile,ws.root,name,secret,pass):
-                    CloudAcademyCredentials.saveForDevice(remote,profile,ws.root,name,secret);
-                prefs.putBoolean("academy.trusted."+profile.id(),remembered);
-                Path binding=ws.root.resolve(".journal/academy-account");if(!Files.exists(binding,LinkOption.NOFOLLOW_LINKS))Files.writeString(binding,Disk.key(name.strip()),StandardOpenOption.CREATE_NEW);
-                try{AcademySessionStore.attach(ws.root,verified,name,secret,GitHubSessionStore.supported(),false);}catch(Exception ex){Platform.runLater(()->showNotice("Локальная сессия не сохранена"));}
-                return new AcademyCloudLogin(verified,remembered);
-            }finally{Arrays.fill(pass,'\0');}
-        },result->{if(store!=ws){result.source().disableReauthentication();return;}activateCloudAcademy(result.source());showNotice(result.remembered()?"Зашифрованный вход сохранён":"Вход сохранён; фраза потребуется при следующей разблокировке");});
+    private void savePortableAcademy(CloudOAuth.Provider p){
+        if(store==null||busy||foreignComputer||!cloudDrives.containsKey(p))return;
+        if(source==null){login();return;}
+        WorkspaceStore ws=store;CloudDrive drive=cloudDrives.get(p);var journal=source;
+        if(!confirm("Сохранить вход в Академию?","Логин, пароль и сессия Академии сохранятся в закрытой системной папке основного диска. Не предоставляйте доступ к ней другим людям."))return;
+        savePortableAcademySession(ws,drive,journal);
     }
-    private void unlockCloudAcademy(CloudOAuth.Provider p){
-        if(store==null||busy||!cloudDrives.containsKey(p))return;WorkspaceStore ws=store;CloudDrive drive=cloudDrives.get(p);
-        Dialog<ButtonType> d=new Dialog<>();styleDialog(d);d.setTitle("Разблокировать облачный вход");
-        PasswordField phrase=new PasswordField();phrase.setPromptText("Парольная фраза Орбиты");
-        Label info=label("Введите фразу, заданную при сохранении облачного входа. На чужом компьютере ключ не запоминается.","muted");info.setWrapText(true);
-        d.getDialogPane().setContent(new VBox(10,info,phrase));d.getDialogPane().getButtonTypes().addAll(ButtonType.OK,ButtonType.CANCEL);
-        d.getDialogPane().lookupButton(ButtonType.OK).disableProperty().bind(phrase.textProperty().length().lessThan(12).or(phrase.textProperty().length().greaterThan(256)));
-        if(d.showAndWait().orElse(ButtonType.CANCEL)!=ButtonType.OK){phrase.clear();return;}
-        char[] pass=phrase.getText().toCharArray();phrase.clear();boolean temporary=foreignComputer;
-        work("Разблокировка входа…",()->{try{
-            var profile=verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);
-            return CloudAcademyCredentials.restore(CloudAcademyCredentials.cloud(drive,folders.system()),profile,ws.root,temporary,pass);
-        }finally{Arrays.fill(pass,'\0');}},src->{
-            if(src==null){showNotice("Зашифрованный вход не найден");return;}
-            if(store!=ws){src.disableReauthentication();return;}activateCloudAcademy(src);
-        });
+    private void savePortableAcademySession(WorkspaceStore ws,CloudDrive drive,TopAcademySource journal){
+        var credentials=AcademySessionStore.active(journal);
+        if(credentials==null){showNotice("Для включения автовхода введите логин и пароль Академии один раз.");login(false,true);return;}
+        work("Сохранение входа…",()->{var profile=verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);
+            CloudAcademySession.save(CloudAcademySession.cloud(drive,folders.system()),profile,ws.root,journal.sessionToken(),credentials.username(),credentials.password());return null;
+        },v->showNotice("Автовход в Академию включён"),ex->showNotice("Вход в Академию выполнен. Сохранить облачные данные входа не удалось."));
+    }
+    private void restorePortableAcademy(CloudOAuth.Provider p){
+        if(store==null||busy||AcademyPoll.running(store.root)||!cloudDrives.containsKey(p))return;
+        WorkspaceStore ws=store;CloudDrive drive=cloudDrives.get(p);boolean temporary=foreignComputer;
+        work("Восстановление входа…",()->{var profile=verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);
+            return CloudAcademySession.restore(CloudAcademySession.cloud(drive,folders.system()),profile,ws.root,temporary);
+        },src->{if(store!=ws)return;if(src==null)offerAcademy();else activateCloudAcademy(src);},
+        ex->{if(store==ws&&ex instanceof TopAcademySource.AuthException)offerAcademy();else showNotice("Не удалось восстановить облачный вход. Проверьте подключение к диску.");});
     }
     private void activateCloudAcademy(TopAcademySource src){
-        if(source!=null&&source!=src)source.disableReauthentication();
-        source=src;offlineProfile=false;refreshCloudLabels();UiLanguage.display(account,profileInfo!=null&&!profileInfo.name().isBlank()?profileInfo.name():"Академия ТОП");fillSubjects();Platform.runLater(this::sync);
+        if(source!=null&&source!=src){AcademySessionStore.forget(source);source.disableReauthentication();}
+        source=src;offlineProfile=false;academyLoginRequired=false;if(academyPollRetry!=null)academyPollRetry.stop();refreshCloudLabels();UiLanguage.display(account,profileInfo!=null&&!profileInfo.name().isBlank()?profileInfo.name():"Академия ТОП");fillSubjects();Platform.runLater(this::sync);
     }
     private void revokeCloudAcademy(CloudOAuth.Provider p){
-        if(store==null||busy||!cloudDrives.containsKey(p)||!confirm("Удалить данные входа из облака","Удалить отдельный файл авторизации Академии на основном диске? Локальная сессия и рабочие файлы сохранятся. Если пароль ранее был скопирован, его следует сменить."))return;WorkspaceStore ws=store;CloudDrive drive=cloudDrives.get(p);work("Удаление облачной авторизации…",()->{verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);CloudAcademyCredentials.cloud(drive,folders.system()).delete();CloudAcademyCredentials.clearDeviceKey(ws.root);prefs.remove("academy.trusted."+OrbitaProfile.open(ws.root).id());return null;},v->showNotice("Облачное сохранение входа отключено"));
+        if(store==null||busy||!cloudDrives.containsKey(p)||!confirm("Удалить данные входа из облака","Удалить отдельный файл авторизации Академии на основном диске? Локальная сессия и рабочие файлы сохранятся. Если пароль ранее был скопирован, его следует сменить."))return;WorkspaceStore ws=store;CloudDrive drive=cloudDrives.get(p);work("Удаление облачной авторизации…",()->{verifiedPrimary(ws,drive);var folders=drive.workspaceFolders(false);CloudAcademySession.cloud(drive,folders.system()).delete();CloudAcademyCredentials.cloud(drive,folders.system()).delete();CloudAcademyCredentials.clearDeviceKey(ws.root);prefs.remove("academy.trusted."+OrbitaProfile.open(ws.root).id());return null;},v->showNotice("Облачное сохранение входа отключено"));
     }
     private void publishCloudProfile(CloudOAuth.Provider p){
         if(store==null||busy||foreignComputer||!cloudDrives.containsKey(p))return;WorkspaceStore ws=store;CloudDrive drive=cloudDrives.get(p);if(!confirm("Сохранить профиль","Настройки, заметки и служебные данные будут сохранены как новая версия в системной папке основного диска. Пароли и рабочие файлы в этот архив не включаются."))return;
@@ -1307,11 +1399,17 @@ public final class FxWorkspace extends Application {
             catch(CloudOAuth.HttpFailure denied){
                 if(!cached||(denied.status!=401&&denied.status!=403))throw denied;
                 token=CloudOAuth.authorize(config,this::openOAuthBrowser,oauthCancel::get);
-                drive=new CloudDrive(config,token);quota=drive.quota();
+                drive=new CloudDrive(config,token);
+                if(expectedAccount!=null&&!expectedAccount.equals(drive.identity().id()))
+                    throw new IOException("Выбран другой аккаунт. Диск не подключён.");
+                quota=drive.quota();
             }
             CloudOAuth.checkCancelled(oauthCancel::get);
-            if(!temporary)prepareDrive(drive);
-            CloudOAuth.checkCancelled(oauthCancel::get);Platform.runLater(()->noticeCancel.setVisible(false));try{CloudProfiles.save(ws.root,provider,token,temporary);}catch(Exception e){Platform.runLater(()->showNotice("Диск подключён на время сеанса: защищённое хранилище недоступно"));}return new AbstractMap.SimpleImmutableEntry<>(drive,quota);},r->{if(store!=ws)return;cloudDrives.put(provider,r.getKey());refreshCloudLabels();displayQuota(provider,r.getValue());startWorkSync(provider,false);},ex->{if(ex instanceof java.io.InterruptedIOException&&oauthCancel.get())showNotice("Авторизация отменена");else error(ex);});
+            prepareDrive(drive);
+            CloudOAuth.checkCancelled(oauthCancel::get);Platform.runLater(()->noticeCancel.setVisible(false));try{CloudProfiles.save(ws.root,provider,token,temporary);}catch(Exception e){Platform.runLater(()->showNotice("Диск подключён на время сеанса: защищённое хранилище недоступно"));}return new AbstractMap.SimpleImmutableEntry<>(drive,quota);},r->{if(store!=ws)return;cloudDrives.put(provider,r.getKey());refreshCloudLabels();displayQuota(provider,r.getValue());
+            if(source==null&&profileInfo!=null&&profileInfo.primaryProvider().equals(provider.name())&&
+                expectedAccount!=null&&profileInfo.primaryId().equals(expectedAccount))restorePortableAcademy(provider);
+            else startWorkSync(provider,false);},ex->{if(ex instanceof java.io.InterruptedIOException&&oauthCancel.get())showNotice("Авторизация отменена");else error(ex);});
         cancellation=oauthCancel;noticeCancel.setDisable(false);noticeCancel.setVisible(true);
     }
     private void displayQuota(CloudOAuth.Provider provider,CloudDrive.Quota quota){Label label=cloudLabels.get(provider);if(label!=null)label.setText("Подключён    "+formatSize(quota.used())+(quota.total()>0?" из "+formatSize(quota.total()):""));}

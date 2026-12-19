@@ -52,6 +52,21 @@ class OAuthConfigurationRegressionTest {
             }
         }finally{if(previous==null)System.clearProperty("ORBITA_OAUTH_CONFIG");else System.setProperty("ORBITA_OAUTH_CONFIG",previous);}
     }
+    @Test void idOnlyOverrideCompletesFromMatchingLocalRegistration()throws Exception{
+        Path config=temp.resolve("orbita-oauth.properties");
+        Files.writeString(config,"ORBITA_GOOGLE_CLIENT_ID=fixture-google\nORBITA_GOOGLE_CLIENT_SECRET=fixture-secret\n");
+        String priorConfig=System.getProperty("ORBITA_OAUTH_CONFIG"),priorId=System.getProperty("ORBITA_GOOGLE_CLIENT_ID");
+        try{
+            System.setProperty("ORBITA_OAUTH_CONFIG",config.toString());
+            System.setProperty("ORBITA_GOOGLE_CLIENT_ID","fixture-google");
+            assertEquals("fixture-secret",CloudOAuth.Config.load(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.DRIVE).clientSecret());
+            System.setProperty("ORBITA_GOOGLE_CLIENT_ID","different-google");
+            assertFalse(CloudOAuth.Config.load(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.DRIVE).configured());
+        }finally{
+            if(priorConfig==null)System.clearProperty("ORBITA_OAUTH_CONFIG");else System.setProperty("ORBITA_OAUTH_CONFIG",priorConfig);
+            if(priorId==null)System.clearProperty("ORBITA_GOOGLE_CLIENT_ID");else System.setProperty("ORBITA_GOOGLE_CLIENT_ID",priorId);
+        }
+    }
     @Test void guestIdentityBindingNeverWritesPersistentProviderAssociation()throws Exception{
         Path base=temp.resolve("profiles");
         Path root=Files.createDirectories(base.resolve("Temporary/session-fixture"));

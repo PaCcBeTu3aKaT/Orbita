@@ -43,7 +43,7 @@ final class CloudDrive implements FileProvider {
     static final String INSTRUCTIONS="НЕ УДАЛЯЙ ПАПКУ - ПРОЧИТАЙ МЕНЯ.txt";
     static final String README="ВАЖНО! НЕ УДАЛЯЙТЕ ЭТУ ПАПКУ\n\nЭта папка создана Орбитой. Здесь сохраняются профиль, настройки приложения, заметки, календарь и служебные данные. Рабочие документы хранятся отдельно в папке «Орбита - рабочее пространство».\n\nУдаление или изменение служебных данных может привести к потере профиля и возможности его восстановления. Не публикуйте эту папку и не предоставляйте доступ другим людям. Если вы разрешили сохранение авторизации, эти данные также могут дать доступ к связанным сервисам.\n\nПри случайном удалении попробуйте восстановить папку из корзины облачного диска. Не создавайте новую папку поверх прежней. Используйте локальную или независимую резервную копию. Синхронизация Орбиты не должна удалять локальные данные из-за исчезновения облачной папки.\n\nОрбита не использует собственные серверы хранения. Управляйте профилем, резервированием и синхронизацией в настройках приложения.\n";
     private static String literal(String value){return value.replace("\\","\\\\").replace("'","\\'");}
-    private static boolean protectedName(String name){return SYSTEM_NAME.equals(name)||WorkSync.FOLDER.equals(name)||name.matches("b-[0-9a-f]{64}|r-[0-9a-f]{64}\\.json")||INSTRUCTIONS.equals(name)||name.startsWith("profile-")&&name.endsWith(".zip")||name.equals("academy-credentials.json");}
+    private static boolean protectedName(String name){return SYSTEM_NAME.equals(name)||WorkSync.FOLDER.equals(name)||name.matches("b-[0-9a-f]{64}|r-[0-9a-f]{64}\\.json")||INSTRUCTIONS.equals(name)||name.startsWith("profile-")&&name.endsWith(".zip")||name.equals("academy-credentials.json")||name.equals(CloudAcademySession.NAME);}
     private static Entry googleEntry(JsonNode j){String name=j.path("name").asText(),mime=j.path("mimeType").asText();return new Entry(j.path("id").asText(),name,mime.equals("application/vnd.google-apps.folder"),j.path("size").asLong(-1),j.path("modifiedTime").asText(),mime,protectedName(name)||j.path("appProperties").path("orbita").asText().equals("system-v2"));}
     private static Entry yandexEntry(JsonNode j){String name=j.path("name").asText(),id=j.path("path").asText();return new Entry(id,name,j.path("type").asText().equals("dir"),j.path("size").asLong(-1),j.path("modified").asText(),j.path("mime_type").asText(),protectedName(name)||id.contains("/"+SYSTEM_NAME+"/"));}
     public String rootId(){return google()?"root":"disk:/";}
@@ -145,26 +145,29 @@ final class CloudDrive implements FileProvider {
         }
     }
     void requirePrivateSyncFolder(String id)throws IOException{privateObject(id);}
-    byte[] readAcademySecret(String system)throws IOException{
-        privateObject(system);var entry=find(system,CloudAcademyCredentials.NAME);if(entry.isEmpty())return null;Entry e=entry.get();if(e.folder()||e.size()>65536)throw new IOException("Недоступны данные облачной авторизации");privateObject(e.id());
+    byte[] readAcademySecret(String system)throws IOException{return readAcademySecret(system,CloudAcademyCredentials.NAME);}
+    byte[] readAcademySecret(String system,String name)throws IOException{
+        privateObject(system);var entry=find(system,name);if(entry.isEmpty())return null;Entry e=entry.get();if(e.folder()||e.size()>65536)throw new IOException("Недоступны данные облачной авторизации");privateObject(e.id());
         Request req=google()?auth(GOOGLE+"files/"+q(e.id())+"?alt=media").build():new Request.Builder().url(transferUrl(get(YANDEX+"/resources/download?path="+q(e.id())).path("href").asText())).build();
         try(Response r=CloudOAuth.response(req)){byte[] bytes=r.body().byteStream().readNBytes(65537);if(bytes.length>65536)throw new IOException("Недоступны данные облачной авторизации");return bytes;}
     }
     void writeAcademySecret(String system,byte[] bytes)throws IOException{writeAcademySecret(system,bytes,true);}
-    synchronized void writeAcademySecret(String system,byte[] bytes,boolean replace)throws IOException{
-        if(bytes.length>65536)throw new IOException("Слишком большой файл авторизации");privateObject(system);var prior=find(system,CloudAcademyCredentials.NAME);if(!replace&&prior.isPresent())throw new java.nio.file.FileAlreadyExistsException(CloudAcademyCredentials.NAME);if(prior.isPresent()){if(prior.get().folder())throw new IOException("Имя файла авторизации занято");privateObject(prior.get().id());}
+    synchronized void writeAcademySecret(String system,byte[] bytes,boolean replace)throws IOException{writeAcademySecret(system,CloudAcademyCredentials.NAME,bytes,replace);}
+    synchronized void writeAcademySecret(String system,String name,byte[] bytes,boolean replace)throws IOException{
+        if(bytes.length>65536)throw new IOException("Слишком большой файл авторизации");privateObject(system);var prior=find(system,name);if(!replace&&prior.isPresent())throw new java.nio.file.FileAlreadyExistsException(name);if(prior.isPresent()){if(prior.get().folder())throw new IOException("Имя файла авторизации занято");privateObject(prior.get().id());}
         RequestBody body=RequestBody.create(bytes,BIN);
         if(google()){
             if(prior.isPresent())CloudOAuth.json(auth("https://www.googleapis.com/upload/drive/v3/files/"+q(prior.get().id())+"?uploadType=media").patch(body).build());
-            else{var n=object();n.put("name",CloudAcademyCredentials.NAME);n.putArray("parents").add(system);n.putObject("appProperties").put("orbita","system-v2");var multipart=new MultipartBody.Builder().setType(MediaType.get("multipart/related")).addPart(json(n)).addPart(body).build();CloudOAuth.json(auth("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart").post(multipart).build());}
-        }else{String href=get(YANDEX+"/resources/upload?overwrite="+prior.isPresent()+"&path="+q(join(system,CloudAcademyCredentials.NAME))).path("href").asText();try(Response r=CloudOAuth.response(new Request.Builder().url(transferUrl(href)).put(body).build())){}}
-        byte[] check=readAcademySecret(system);try{if(check==null||!java.security.MessageDigest.isEqual(bytes,check))throw new IOException("Облачная запись авторизации не подтверждена");}finally{if(check!=null)Arrays.fill(check,(byte)0);}
+            else{var n=object();n.put("name",name);n.putArray("parents").add(system);n.putObject("appProperties").put("orbita","system-v2");var multipart=new MultipartBody.Builder().setType(MediaType.get("multipart/related")).addPart(json(n)).addPart(body).build();CloudOAuth.json(auth("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart").post(multipart).build());}
+        }else{String href=get(YANDEX+"/resources/upload?overwrite="+prior.isPresent()+"&path="+q(join(system,name))).path("href").asText();try(Response r=CloudOAuth.response(new Request.Builder().url(transferUrl(href)).put(body).build())){}}
+        byte[] check=readAcademySecret(system,name);try{if(check==null||!java.security.MessageDigest.isEqual(bytes,check))throw new IOException("Облачная запись авторизации не подтверждена");}finally{if(check!=null)Arrays.fill(check,(byte)0);}
     }
-    synchronized void deleteAcademySecret(String system)throws IOException{
-        var prior=find(system,CloudAcademyCredentials.NAME);if(prior.isEmpty())return;Entry e=prior.get();if(e.folder())throw new IOException("Имя файла авторизации занято папкой");
+    synchronized void deleteAcademySecret(String system)throws IOException{deleteAcademySecret(system,CloudAcademyCredentials.NAME);}
+    synchronized void deleteAcademySecret(String system,String name)throws IOException{
+        privateObject(system);var prior=find(system,name);if(prior.isEmpty())return;Entry e=prior.get();if(e.folder())throw new IOException("Имя файла авторизации занято папкой");privateObject(e.id());
         String url=google()?GOOGLE+"files/"+q(e.id()):YANDEX+"/resources?path="+q(e.id())+"&permanently=true";
         try(Response r=CloudOAuth.response(auth(url).delete().build())){}
-        if(find(system,CloudAcademyCredentials.NAME).isPresent())throw new IOException("Удаление ещё не подтверждено сервисом. Проверьте диск и повторите команду.");
+        if(find(system,name).isPresent())throw new IOException("Удаление ещё не подтверждено сервисом. Проверьте диск и повторите команду.");
     }
     void ensureInstructions(String system)throws IOException{if(find(system,INSTRUCTIONS).isPresent())return;Path tmp=Files.createTempFile("orbita-readme-",".txt");try{Files.writeString(tmp,README);uploadFile(tmp,system,INSTRUCTIONS,0,Files.size(tmp),false);}finally{Files.deleteIfExists(tmp);}}
 

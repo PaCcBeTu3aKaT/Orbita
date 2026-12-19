@@ -42,6 +42,12 @@ final class ProfileRevisions {
     private static Path marker(Path root){return root.resolve(".journal/cloud-profile-revision");}
     static String base(Path root)throws IOException{Path file=marker(root);if(!Files.exists(file,LinkOption.NOFOLLOW_LINKS))return "root";if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>80)throw new IOException("Недоступна локальная ревизия");String id=Files.readString(file).strip();if(!id.matches(UUID_TEXT))throw new IOException("Некорректная локальная ревизия");return id;}
     private static void setBase(Path root,String value)throws IOException{Path dest=marker(root);Path tmp=Files.createTempFile(dest.getParent(),"revision-",".part");try{Files.writeString(tmp,value);try{Files.move(tmp,dest,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException e){Files.move(tmp,dest,StandardCopyOption.REPLACE_EXISTING);}}finally{Files.deleteIfExists(tmp);}}
+    /** Initial backup only; existing cloud revisions are never replaced during login. */
+    static boolean seed(Storage remote,Path root,WorkspaceArchive archive,OrbitaProfile profile)throws Exception{
+        if(head(remote).isPresent()||!base(root).equals("root"))return false;
+        publish(remote,root,archive,profile);
+        return true;
+    }
     static Revision publish(Storage remote,Path root,WorkspaceArchive archive,OrbitaProfile profile)throws Exception{
         String base=base(root);Optional<Revision> head=head(remote);
         if(head.isPresent()&&!head.get().profile().equals(profile.id()))throw new IOException("На диске уже существует другой профиль Орбиты");

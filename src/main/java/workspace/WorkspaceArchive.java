@@ -26,7 +26,7 @@ final class WorkspaceArchive {
     private static boolean backupAllowed(String path){
         for(String part:path.split("/")){
             String n=part.toLowerCase(Locale.ROOT);
-            if(Set.of(".git",".env","credentials.json","orbita-oauth.properties","oauth-desktop.properties","academy-credentials.json","secrets.json","local.properties","id_rsa","id_ed25519","id_ecdsa","id_dsa").contains(n)||n.startsWith(".env.")||n.startsWith("client_secret")||n.endsWith(".pem")||n.endsWith(".key")||n.endsWith(".p12")||n.endsWith(".pfx")||n.endsWith(".dpapi"))return false;
+            if(Set.of(".git",".env","credentials.json","orbita-oauth.properties","oauth-desktop.properties","academy-credentials.json","academy-session.json","secrets.json","local.properties","id_rsa","id_ed25519","id_ecdsa","id_dsa").contains(n)||n.startsWith(".env.")||n.startsWith("client_secret")||n.endsWith(".pem")||n.endsWith(".key")||n.endsWith(".p12")||n.endsWith(".pfx")||n.endsWith(".dpapi"))return false;
         }
         return true;
     }

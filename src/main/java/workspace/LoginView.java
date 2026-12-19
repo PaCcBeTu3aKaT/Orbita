@@ -24,11 +24,12 @@ final class LoginView extends VBox {
     void offerAutomaticLogin(String disk){
         if(shared.isSelected()||disk==null||disk.isBlank()||academyForm.getChildren().contains(automatic))return;
         automatic.setId("login-automatic");
-        automatic.setText("Входить в Академию после повторного входа в Орбиту на этом ПК");
+        automatic.setText("Автоматически входить в Академию через облачный профиль");
+        automatic.setSelected(true);
         automatic.setWrapText(true);
-        automatic.disableProperty().bind(remember.selectedProperty().not().or(shared.selectedProperty()));
+        automatic.disableProperty().bind(shared.selectedProperty());
         automatic.disabledProperty().addListener((o,old,disabled)->{if(disabled)automatic.setSelected(false);});
-        Label explanation=label("Зашифрованные данные журнала сохранятся на "+disk+". Ключ останется на этом ПК после выхода.","muted");
+        Label explanation=label("Логин и пароль журнала сохранятся на "+disk+" в закрытой системной папке. Орбита автоматически восстановит истёкшую сессию. Не предоставляйте доступ к этой папке другим людям.","muted");
         explanation.setWrapText(true);
         academyForm.getChildren().add(academyForm.getChildren().indexOf(submit),new VBox(4,automatic,explanation));
     }
@@ -67,7 +68,7 @@ final class LoginView extends VBox {
         if(welcome)academyForm.getChildren().add(back);
         academyChoice.setOnAction(e->{clearStatus();showAcademy(true);user.requestFocus();});
         back.setOnAction(e->{secret.clear();clearStatus();showAcademy(false);});
-        submit.setOnAction(e->{if(pending||user.getText().isBlank()||secret.getText().isEmpty())return;String value=secret.getText();secret.clear();reveal.setSelected(false);reveal.getOnAction().handle(e);academy.accept(new Credentials(user.getText().strip(),value,shared.isSelected(),remember.isSelected(),automatic.isSelected()&&!automatic.isDisabled()&&!shared.isSelected()&&remember.isSelected()));});
+        submit.setOnAction(e->{if(pending||user.getText().isBlank()||secret.getText().isEmpty())return;String value=secret.getText();secret.clear();reveal.setSelected(false);reveal.getOnAction().handle(e);academy.accept(new Credentials(user.getText().strip(),value,shared.isSelected(),remember.isSelected(),automatic.isSelected()&&!automatic.isDisabled()&&!shared.isSelected()));});
         user.setOnAction(e->secret.requestFocus());secret.setOnAction(e->submit.fire());visibleSecret.setOnAction(e->submit.fire());
         google.setOnAction(e->chooseCloud(CloudOAuth.Provider.GOOGLE,cloud));yandex.setOnAction(e->chooseCloud(CloudOAuth.Provider.YANDEX,cloud));
         localChoice.setOnAction(e->{clearStatus();local.accept(shared.isSelected());});

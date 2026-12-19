@@ -2,7 +2,7 @@ package workspace;
 import com.fasterxml.jackson.databind.ObjectMapper;import java.io.*;import java.nio.file.*;import java.util.*;
 final class SubmissionDrafts {
  private static final ObjectMapper JSON=new ObjectMapper();
- record Draft(List<String> files,String answer,String hours,String minutes,int rating,List<Integer> tags,String comment,boolean uncertain){Draft{files=List.copyOf(files);tags=List.copyOf(tags);}static Draft empty(){return new Draft(List.of(),"","0","30",0,List.of(),"",false);}}
+ record Draft(List<String> files,String answer,String hours,String minutes,int rating,List<Integer> tags,String comment,boolean uncertain){Draft{files=List.copyOf(files);tags=List.copyOf(tags);}static Draft empty(){return new Draft(List.of(),"","","",0,List.of(),"",false);}}
  private final Path folder;SubmissionDrafts(Path root)throws IOException{folder=Disk.directory(root.toFile(),root.resolve(".journal/submissions").toFile()).toPath();}
  private Path file(String id){return folder.resolve(Disk.key(id)+".json");}
  Draft load(String id)throws IOException{Path path=file(id);if(!Files.exists(path,LinkOption.NOFOLLOW_LINKS))return Draft.empty();if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)||Files.size(path)>2*1024*1024)throw new IOException("Черновик недоступен");return JSON.readValue(path.toFile(),Draft.class);}

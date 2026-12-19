@@ -18,12 +18,11 @@ final class CloudOAuth {
  record Config(Provider provider,Purpose purpose,String clientId,String clientSecret,int port){
   static Config load(Provider provider,Purpose purpose){
    String base="ORBITA_"+provider.name()+"_",prefix=base+(purpose==Purpose.DRIVE?"DRIVE_":"");
-   Properties packaged=packagedClients();
+   Properties packaged=packagedClients(),local=localClients();
    String id=env(prefix+"CLIENT_ID"),secret=env(prefix+"CLIENT_SECRET");
    if(id.isBlank()){id=env(base+"CLIENT_ID");secret=env(base+"CLIENT_SECRET");}
    if(id.isBlank()&&provider==Provider.GOOGLE){String file=env("ORBITA_GOOGLE_CLIENT_JSON");if(!file.isBlank())try{var installed=JSON.readTree(java.nio.file.Path.of(file).toFile()).path("installed");id=installed.path("client_id").asText("");secret=installed.path("client_secret").asText("");}catch(IOException|RuntimeException e){/* Fall back to the local desktop registration. */}}
    if(id.isBlank()){
-    Properties local=localClients();
     id=local.getProperty(prefix+"CLIENT_ID","");secret=local.getProperty(prefix+"CLIENT_SECRET","");
     if(id.isBlank()){id=local.getProperty(base+"CLIENT_ID","");secret=local.getProperty(base+"CLIENT_SECRET","");}
    }
@@ -32,8 +31,15 @@ final class CloudOAuth {
    if(provider==Provider.GOOGLE&&secret.isBlank()&&!id.isBlank()){
     // An IDE resource or environment variable may contain only the public client ID.
     // Never combine a client ID with the secret of a different desktop registration.
-    if(id.strip().equals(packaged.getProperty(base+"CLIENT_ID","").strip()))
-     secret=packaged.getProperty(base+"CLIENT_SECRET","");
+    for(Properties source:List.of(local,packaged)){
+     for(String candidate:List.of(prefix,base)){
+      if(id.strip().equals(source.getProperty(candidate+"CLIENT_ID","").strip())){
+       secret=source.getProperty(candidate+"CLIENT_SECRET","").strip();
+       if(!secret.isBlank())break;
+      }
+     }
+     if(!secret.isBlank())break;
+    }
     if(secret.isBlank())secret=GoogleDesktopRegistration.lookup(id.strip());
    }
    return new Config(provider,purpose,id.strip(),secret.strip(),provider==Provider.GOOGLE?0:53682);
@@ -41,7 +47,10 @@ final class CloudOAuth {
   static Properties packagedClients(){Properties result=new Properties();try(InputStream input=CloudOAuth.class.getResourceAsStream("/workspace/oauth-desktop.properties")){if(input!=null)result.load(input);}catch(IOException e){throw new UncheckedIOException("Не удалось прочитать конфигурацию OAuth",e);}return result;}
   private static Properties localClients(){
    Properties result=new Properties();String configured=env("ORBITA_OAUTH_CONFIG");
-   if(configured.isBlank())return result;
+   if(Boolean.getBoolean("orbita.verifyPackage"))return result;
+   // IDE builds may bypass Gradle processResources. Use the same developer-only
+   // configuration location as Gradle, never require end users to select a file.
+   if(configured.isBlank())configured="orbita-oauth.properties";
    try{var path=java.nio.file.Path.of(configured);
     if(java.nio.file.Files.isRegularFile(path)&&java.nio.file.Files.size(path)<=65536)
      try(var in=java.nio.file.Files.newInputStream(path)){result.load(in);}
@@ -50,9 +59,7 @@ final class CloudOAuth {
   }
   private static String env(String k){String value=System.getenv(k);return value==null||value.isBlank()?System.getProperty(k,"").strip():value.strip();}
   boolean configured(){return !clientId.isBlank()&&(provider!=Provider.GOOGLE||!clientSecret.isBlank());}
-  String configurationMessage(){return provider==Provider.GOOGLE&&WindowsDpapi.supported()
-      ?"Один раз запустите RUN_WINDOWS.bat из распакованного архива Орбиты с Google Диском. Затем перезапустите Орбиту из исходников."
-      :"Для входа через "+provider.identity+" нужна сборка с настройками этого сервиса.";}
+  String configurationMessage(){return "В этой сборке не настроен вход через "+provider.identity+". Обновите Орбиту или сообщите об ошибке разработчику.";}
   String scope(){return provider==Provider.GOOGLE?(purpose==Purpose.IDENTITY?"openid profile email":"openid profile email https://www.googleapis.com/auth/drive"):(purpose==Purpose.IDENTITY?"login:info":"login:info login:email cloud_api:disk.read cloud_api:disk.write cloud_api:disk.info");}
   @Override public String toString(){return provider+" "+purpose;}
  }

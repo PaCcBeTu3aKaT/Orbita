@@ -8,7 +8,7 @@ import java.util.*;
 /** Portable relative paths with conservative exclusions. */
 final class SyncPaths {
     static final int MAX_FILES=10_000;
-    private static final Set<String> EXCLUDED=Set.of(".git",".journal",".idea",".gradle",".venv","venv","node_modules","__pycache__","build","target","out","dist","credentials.json","orbita-oauth.properties","oauth-desktop.properties","academy-credentials.json","secrets.json","local.properties","thumbs.db","desktop.ini");
+    private static final Set<String> EXCLUDED=Set.of(".git",".journal",".idea",".gradle",".venv","venv","node_modules","__pycache__","build","target","out","dist","credentials.json","orbita-oauth.properties","oauth-desktop.properties","academy-credentials.json","academy-session.json","secrets.json","local.properties","thumbs.db","desktop.ini");
     static boolean allowed(String name){
         if(name==null||name.isBlank()||name.length()>2048||name.startsWith("/")||name.contains("\\"))return false;
         for(String part:name.split("/",-1)){

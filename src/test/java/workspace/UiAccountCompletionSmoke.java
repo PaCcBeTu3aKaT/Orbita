@@ -64,10 +64,11 @@ public final class UiAccountCompletionSmoke extends Application {
                 var personal=new LoginView(false,false,true,creds::set,c->{},visitor::set,()->{});
                 personal.offerAutomaticLogin("Google Диск");
                 CheckBox auto=(CheckBox)personal.lookup("#login-automatic");
-                check(auto!=null&&!auto.isSelected(),"automatic login requires explicit consent");
+                check(auto!=null&&auto.isSelected(),"cloud automatic login must be enabled by default");
                 CheckBox remember=(CheckBox)personal.lookup("#login-remember");
-                remember.setSelected(true);auto.fire();check(auto.isSelected(),"cannot enable automatic login");
-                remember.setSelected(false);check(auto.isDisabled()&&!auto.isSelected(),"automatic login consent not reset");
+                remember.setSelected(false);
+                check(!auto.isDisabled()&&auto.isSelected(),"cloud login must not require local Windows storage");
+                auto.fire();check(!auto.isSelected(),"cloud login opt-out");
                 return null;});
             System.out.println("PASS login provider choices, guest, password reveal/clear, cancellation, inline errors");
             fx(()->{NoteEditor ed=new NoteEditor("A [orbita:note/first] B [orbita:note/second]","",()->{});check("first".equals(ed.linkedNoteAt(jfx.incubator.scene.control.richtext.TextPos.ofLeading(0,5))),"first link");check("second".equals(ed.linkedNoteAt(jfx.incubator.scene.control.richtext.TextPos.ofLeading(0,31))),"second link");check(ed.linkedNoteAt(jfx.incubator.scene.control.richtext.TextPos.ZERO)==null,"unrelated text resolves link");return null;});
@@ -129,6 +130,13 @@ public final class UiAccountCompletionSmoke extends Application {
                     TextField hour=new TextField(),minute=new TextField();
                     FxWorkspace.timeField(hour,"2","hours");FxWorkspace.timeField(minute,"0","minutes");
                     check(hour.getText().equals("02")&&minute.getText().equals("00"),"duration format");
+                    TextField emptyHour=new TextField(),emptyMinute=new TextField();
+                    FxWorkspace.timeField(emptyHour,"","submission-hours");FxWorkspace.timeField(emptyMinute,"","submission-minutes");
+                    check(emptyHour.getText().isEmpty()&&emptyMinute.getText().isEmpty(),"new submission must have empty time");
+                    emptyHour.fireEvent(new javafx.event.ActionEvent());
+                    check(emptyHour.getText().isEmpty(),"empty duration must remain empty");
+                    hour.clear();hour.fireEvent(new javafx.event.ActionEvent());
+                    check(hour.getText().isEmpty(),"cleared duration must remain empty");
                     var timer=new javafx.animation.Timeline();
                     timer.getKeyFrames().add(new javafx.animation.KeyFrame(javafx.util.Duration.millis(120),e->{
                         for(var window:java.util.List.copyOf(javafx.stage.Window.getWindows())){
