@@ -10,6 +10,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OAuthCancellationTest {
     private static CloudOAuth.Config config(){return new CloudOAuth.Config(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.IDENTITY,"fixture-client","fixture-secret",0);}
+    @Test void scopeDenialResponseIsDeliveredBeforeListenerCloses()throws Exception{
+        var failure=assertThrows(CloudOAuth.AuthorizationFailure.class,()->CloudOAuth.authorize(config(),url->{try{
+            var query=CloudOAuth.parse(URI.create(url).getRawQuery());
+            var uri=URI.create(query.get("redirect_uri")+"?state="+CloudOAuth.enc(query.get("state"))+"&error=invalid_scope");
+            var response=HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).GET().build(),HttpResponse.BodyHandlers.ofString());
+            assertEquals(400,response.statusCode());
+            assertTrue(response.body().contains("invalid_scope"));
+        }catch(IOException ex){throw new UncheckedIOException(ex);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new IllegalStateException(ex);}}));
+        assertTrue(failure.getMessage().contains("invalid_scope"));
+    }
     @Test void cancelledCallbackClosesListenerAndNeverExchangesToken()throws Exception{
         var cancelled=new AtomicBoolean();var redirect=new java.util.concurrent.atomic.AtomicReference<URI>();
         assertThrows(InterruptedIOException.class,()->CloudOAuth.authorize(config(),url->{try{redirect.set(URI.create(CloudOAuth.parse(URI.create(url).getRawQuery()).get("redirect_uri")));}catch(IOException ex){throw new UncheckedIOException(ex);}cancelled.set(true);},cancelled::get));

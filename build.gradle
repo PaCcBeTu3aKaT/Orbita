@@ -712,7 +712,7 @@ tasks.register('portableWindows', Zip) {
     into('Orbita') {
         from('RUN_WINDOWS.bat', 'RUN_WINDOWS.ps1')
         into('lib') {
-            from(tasks.jar.archiveFile)
+            from(tasks.jar.archiveFile) { rename { 'orbita-app.jar' } }
             from(configurations.runtimeClasspath)
         }
     }
