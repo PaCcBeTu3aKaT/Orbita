@@ -29,9 +29,16 @@ final class CloudOAuth {
    }
    if(id.isBlank()){id=packaged.getProperty(prefix+"CLIENT_ID","");secret=packaged.getProperty(prefix+"CLIENT_SECRET","");}
    if(id.isBlank()){id=packaged.getProperty(base+"CLIENT_ID","");secret=packaged.getProperty(base+"CLIENT_SECRET","");}
+   if(provider==Provider.GOOGLE&&secret.isBlank()&&!id.isBlank()){
+    // An IDE resource or environment variable may contain only the public client ID.
+    // Never combine a client ID with the secret of a different desktop registration.
+    if(id.strip().equals(packaged.getProperty(base+"CLIENT_ID","").strip()))
+     secret=packaged.getProperty(base+"CLIENT_SECRET","");
+    if(secret.isBlank())secret=GoogleDesktopRegistration.lookup(id.strip());
+   }
    return new Config(provider,purpose,id.strip(),secret.strip(),provider==Provider.GOOGLE?0:53682);
   }
-  private static Properties packagedClients(){Properties result=new Properties();try(InputStream input=CloudOAuth.class.getResourceAsStream("/workspace/oauth-desktop.properties")){if(input!=null)result.load(input);}catch(IOException e){throw new UncheckedIOException("Не удалось прочитать конфигурацию OAuth",e);}return result;}
+  static Properties packagedClients(){Properties result=new Properties();try(InputStream input=CloudOAuth.class.getResourceAsStream("/workspace/oauth-desktop.properties")){if(input!=null)result.load(input);}catch(IOException e){throw new UncheckedIOException("Не удалось прочитать конфигурацию OAuth",e);}return result;}
   private static Properties localClients(){
    Properties result=new Properties();String configured=env("ORBITA_OAUTH_CONFIG");
    if(configured.isBlank())return result;
@@ -43,7 +50,9 @@ final class CloudOAuth {
   }
   private static String env(String k){String value=System.getenv(k);return value==null||value.isBlank()?System.getProperty(k,"").strip():value.strip();}
   boolean configured(){return !clientId.isBlank()&&(provider!=Provider.GOOGLE||!clientSecret.isBlank());}
-  String configurationMessage(){return "В этой сборке вход через "+provider.identity+" недоступен. Установите полную сборку Орбиты или выберите другой способ входа.";}
+  String configurationMessage(){return provider==Provider.GOOGLE&&WindowsDpapi.supported()
+      ?"Один раз запустите RUN_WINDOWS.bat из распакованного архива Орбиты с Google Диском. Затем перезапустите Орбиту из исходников."
+      :"Для входа через "+provider.identity+" нужна сборка с настройками этого сервиса.";}
   String scope(){return provider==Provider.GOOGLE?(purpose==Purpose.IDENTITY?"openid profile email":"openid profile email https://www.googleapis.com/auth/drive"):(purpose==Purpose.IDENTITY?"login:info":"login:info login:email cloud_api:disk.read cloud_api:disk.write cloud_api:disk.info");}
   @Override public String toString(){return provider+" "+purpose;}
  }

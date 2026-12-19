@@ -9,6 +9,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OAuthConfigurationRegressionTest {
     @TempDir Path temp;
+    @Test void registrationIsScopedToTheInstalledClientAndDoesNotSaveAccountData()throws Exception{
+        var path=temp.resolve("desktop.dpapi");
+        var props=new java.util.Properties();
+        props.setProperty("ORBITA_GOOGLE_CLIENT_ID","fixture");
+        props.setProperty("ORBITA_GOOGLE_CLIENT_SECRET","fixture-secret");
+        props.setProperty("access_token","must-not-be-saved");
+        GoogleDesktopRegistration.Protection fixture=(data,encrypt)->{
+            if(encrypt)assertEquals("fixture\nfixture-secret",new String(data,java.nio.charset.StandardCharsets.UTF_8));
+            return data.clone();
+        };
+        GoogleDesktopRegistration.remember(path,props,fixture);
+        assertEquals("fixture-secret",GoogleDesktopRegistration.lookup(path,"fixture",fixture));
+        assertEquals("",GoogleDesktopRegistration.lookup(path,"other",fixture));
+        assertEquals("",GoogleDesktopRegistration.lookup(path,"fixture",(data,encrypt)->{throw new IOException();}));
+        Files.writeString(path,"broken");
+        assertEquals("",GoogleDesktopRegistration.lookup(path,"fixture",fixture));
+        GoogleDesktopRegistration.remember(path,props,fixture);
+        assertEquals("fixture-secret",GoogleDesktopRegistration.lookup(path,"fixture",fixture));
+    }
     @Test void missingGoogleSecretStopsBeforeBrowserAndTokenExchange(){
         for(var purpose:CloudOAuth.Purpose.values()){
             var config=new CloudOAuth.Config(CloudOAuth.Provider.GOOGLE,purpose,"test-id","",0);

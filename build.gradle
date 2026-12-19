@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'workspace'
-version = '0.7.0-alpha-refinement-8-integration-login-selection-fix'
+version = '0.7.0-alpha-refinement-8-drive-fix'
 
 tasks.named('processResources') {
     inputs.property('orbitaVersion', project.version.toString())
@@ -483,6 +483,7 @@ tasks.register('uiRecoverySmoke', JavaExec) {
 // Release gate: check OAuth configuration from the packaged JAR with developer overrides absent.
 tasks.register('verifyPackagedOAuth', JavaExec) {
     dependsOn jar, testClasses
+    systemProperty 'orbita.verifyPackage', 'true'
     classpath = files(tasks.jar.archiveFile, sourceSets.test.output) + configurations.testRuntimeClasspath
     mainClass = 'workspace.PackagedOAuthProbe'
     workingDir = layout.buildDirectory.dir('oauth-clean').get().asFile
@@ -706,7 +707,7 @@ tasks.register('guestDirectoryRegressionSmoke', JavaExec) {
 // Portable distribution for Windows computers with the Java and JavaFX SDKs already installed.
 tasks.register('portableWindows', Zip) {
     dependsOn 'verifyPackagedOAuth', jar
-    archiveFileName = 'Orbita-0.7.0-Alpha-OAuth-Windows.zip'
+    archiveFileName = 'Orbita-0.7.0-Alpha-Google-Drive-Windows.zip'
     destinationDirectory = layout.buildDirectory.dir('distributions')
     into('Orbita') {
         from('RUN_WINDOWS.bat', 'RUN_WINDOWS.ps1')

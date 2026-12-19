@@ -34,9 +34,33 @@ public final class SettingsRegressionSmoke extends Application {
             fx(()->{
                 install.invoke(app,new FxWorkspace.Session(ws,null,List.of()));
                 var drives=(Map<CloudOAuth.Provider,CloudDrive>)field(app,"cloudDrives");
+                UiAccountCompletionSmoke.show(app,"Настройки");
+                UiAccountCompletionSmoke.pulse(stage);
+                ((ToggleButton)stage.getScene().lookup("#settings-cloud")).fire();
+                UiAccountCompletionSmoke.pulse(stage);
+                Button connect=(Button)stage.getScene().lookup("#connect-drive-GOOGLE");
+                boolean configured=CloudOAuth.Config.load(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.DRIVE).configured();
+                require(connect!=null&&connect.isVisible()==configured&&connect.isDisabled()!=configured,"Incorrect Drive button state");
+                if(configured){
+                    var consent=new java.util.concurrent.atomic.AtomicBoolean();
+                    var dismiss=new javafx.animation.PauseTransition(javafx.util.Duration.millis(250));
+                    dismiss.setOnFinished(e->{
+                        for(var window:List.copyOf(javafx.stage.Window.getWindows())){
+                            if(window==stage||!window.isShowing())continue;
+                            if(window.getScene().getRoot() instanceof javafx.scene.control.DialogPane pane){
+                                consent.set(pane.getContentText()!=null&&pane.getContentText().contains("доступ к файлам диска"));
+                                ((Button)pane.lookupButton(javafx.scene.control.ButtonType.CANCEL)).fire();
+                            }else window.hide();
+                        }
+                    });
+                    dismiss.play();connect.fire();dismiss.stop();
+                    require(consent.get(),"Google Drive did not reach browser consent");
+                    System.out.println("PASS Google Drive settings button reaches consent before browser");
+                }
                 for(var provider:CloudOAuth.Provider.values())drives.put(provider,new CloudDrive(
                     CloudOAuth.Config.load(provider,CloudOAuth.Purpose.DRIVE),
                     new CloudOAuth.Token("fixture-only","",Long.MAX_VALUE,"")));
+                var update=FxWorkspace.class.getDeclaredMethod("refreshCloudLabels");update.setAccessible(true);update.invoke(app);
                 UiAccountCompletionSmoke.show(app,"Директории");
                 var nav=(Map<String,ToggleButton>)field(app,"nav");
                 nav.get("Настройки").fire();

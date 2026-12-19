@@ -969,7 +969,7 @@ public final class FxWorkspace extends Application {
     private Label cloudHint(String text){
         Label hint=label(text,"muted");hint.setWrapText(true);hint.setMinWidth(0);return hint;
     }
-    private void refreshCloudLabels(){if(accountSettingsPane!=null)refreshAccountSettings();for(var p:cloudLabels.keySet()){CloudDrive drive=cloudDrives.get(p);boolean configured=CloudOAuth.Config.load(p,CloudOAuth.Purpose.DRIVE).configured();boolean saved=store!=null&&!foreignComputer&&Files.isRegularFile(CloudProfiles.tokenFile(store.root,p),LinkOption.NOFOLLOW_LINKS);cloudLabels.get(p).setText(drive!=null?"Подключён":!configured?"Подключение недоступно в этой сборке":saved?"Сохранённая сессия    подключить":"Не подключён");}}
+    private void refreshCloudLabels(){if(accountSettingsPane!=null)refreshAccountSettings();for(var p:cloudLabels.keySet()){CloudDrive drive=cloudDrives.get(p);var registration=CloudOAuth.Config.load(p,CloudOAuth.Purpose.DRIVE);boolean configured=registration.configured();boolean saved=store!=null&&!foreignComputer&&Files.isRegularFile(CloudProfiles.tokenFile(store.root,p),LinkOption.NOFOLLOW_LINKS);cloudLabels.get(p).setText(drive!=null?"Подключён":!configured?registration.configurationMessage():saved?"Сохранённая сессия    подключить":"Не подключён");}}
     private Node cloudSettings(){
         VBox v=new VBox(16);Label info=label("Вход в профиль и доступ к файлам - отдельные разрешения. Подключение диска не заменяет локальные данные.","muted");info.setWrapText(true);v.getChildren().add(info);
         v.getChildren().add(localizedButton("Управление аккаунтами",null,this::openProfileSettings));
@@ -977,9 +977,13 @@ public final class FxWorkspace extends Application {
             Label state=label("Не подключён","muted");cloudLabels.put(p,state);
             Button connect=localizedButton("Подключить диск",null,()->cloudConnect(p)),disconnect=localizedButton("Отключить диск",null,()->cloudDisconnect(p)),quota=localizedButton("Объём",null,()->cloudQuota(p));
             var disconnected=javafx.beans.binding.Bindings.createBooleanBinding(()->!state.getText().startsWith("Подключён"),state.textProperty());
-            connect.disableProperty().bind(disconnected.not());disconnect.disableProperty().bind(disconnected);quota.disableProperty().bind(disconnected);
+            connect.setId("connect-drive-"+p.name());
+            state.setWrapText(true);
+            var missing=javafx.beans.binding.Bindings.createBooleanBinding(
+                ()->!CloudOAuth.Config.load(p,CloudOAuth.Purpose.DRIVE).configured(),state.textProperty());
+            connect.disableProperty().bind(disconnected.not().or(missing));disconnect.disableProperty().bind(disconnected);quota.disableProperty().bind(disconnected);
             VBox card=new VBox(10,row(ServiceMarks.mark(p,true,26),label(p.disk,"section-title")),state,new FlowPane(8,8,connect,disconnect,quota));
-            connect.visibleProperty().bind(disconnected);connect.managedProperty().bind(connect.visibleProperty());
+            connect.visibleProperty().bind(disconnected.and(missing.not()));connect.managedProperty().bind(connect.visibleProperty());
             for(Button b:List.of(disconnect,quota)){b.visibleProperty().bind(disconnected.not());b.managedProperty().bind(b.visibleProperty());}card.getStyleClass().add("account-card");
             VBox operations=new VBox(12,
                 label("Файлы","section-title"),new FlowPane(8,8,localizedButton("Открыть в директориях","folder-open",()->openCloudExplorer(p))),
