@@ -67,4 +67,49 @@ class SubmissionTransportTest {
     @Test void accessDenialIsNotTreatedAsEmptyPagination()throws Exception{
         assertThrows(TopAcademySource.AccessDeniedException.class,()->TopAcademySource.collectHomework((type,status,page)->{throw new TopAcademySource.AccessDeniedException("403");}));
     }
+
+    @Test void onlyDefiniteFormRejectionsAllowImmediateCorrection()throws Exception{
+        for(int status:new int[]{400,401,403,408,409,413,415,422,500,503}){
+            var calls=new AtomicInteger();
+            var client=new okhttp3.OkHttpClient.Builder().addInterceptor(chain->{
+                calls.incrementAndGet();
+                return new okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .message("test").code(status).body(okhttp3.ResponseBody.create("{}",okhttp3.MediaType.get("application/json"))).build();
+            }).build();
+            try(var prepared=WorkSubmission.prepare(form())){
+                var ex=assertThrows(IOException.class,()->TopAcademySource.submitPrepared(form(),prepared,"test",
+                    req->TopAcademySource.execute(client,req)));
+                assertEquals(1,calls.get());
+                switch(status){
+                    case 400,413,415,422->assertInstanceOf(TopAcademySource.SubmissionRejectedException.class,ex);
+                    case 401->assertInstanceOf(TopAcademySource.AuthException.class,ex);
+                    case 403->assertInstanceOf(TopAcademySource.AccessDeniedException.class,ex);
+                    default->assertEquals(IOException.class,ex.getClass());
+                }
+            }
+        }
+    }
+    @Test void invalidReceiptsNeverTriggerFeedback()throws Exception{
+        for(String body:List.of("{\"id\":false}","{\"id\":0}","{\"id\":{\"name\":\"error\"}}","{\"data\":{\"id\":-1}}")){
+            var calls=new AtomicInteger();
+            try(var prepared=WorkSubmission.prepare(form())){
+                assertThrows(IOException.class,()->TopAcademySource.submitPrepared(form(),prepared,"test",req->{
+                    calls.incrementAndGet();return json.readTree(body);
+                }));
+                assertEquals(1,calls.get());
+            }
+        }
+    }
+
+    @Test void negativeFeedbackResponseDoesNotInvalidateReceipt()throws Exception{
+        for(String reply:List.of("false","null","{\"success\":false}")){
+            var calls=new AtomicInteger();
+            try(var prepared=WorkSubmission.prepare(form())){
+                var result=TopAcademySource.submitPrepared(form(),prepared,"test",req->
+                    json.readTree(calls.incrementAndGet()==1?"{\"id\":123}":reply));
+                assertEquals(2,calls.get());
+                assertEquals("123",result.submissionId());assertFalse(result.reviewSaved());
+            }
+        }
+    }
 }

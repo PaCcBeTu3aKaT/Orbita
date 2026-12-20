@@ -14,7 +14,7 @@ final class SubmissionDrafts {
  WorkSubmission.Result send(String id,Draft draft,Send request)throws IOException{
      save(id,new Draft(draft.files(),draft.answer(),draft.hours(),draft.minutes(),draft.rating(),draft.tags(),draft.comment(),true));
      try{return request.execute();}
-     catch(TopAcademySource.AuthException | TopAcademySource.AccessDeniedException rejected){
+     catch(TopAcademySource.AuthException | TopAcademySource.AccessDeniedException | TopAcademySource.SubmissionRejectedException rejected){
          try{save(id,draft);}
          catch(IOException failure){
              rejected.addSuppressed(failure);

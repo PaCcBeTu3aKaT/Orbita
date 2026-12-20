@@ -566,4 +566,28 @@ class UiAnimationRegressionTest {
             });
         } finally {fx(()->{view.close();motion.close();stage.close();return null;});}
     }
+
+    @Test void submissionRequirementsFollowEditsAndRestoredDrafts()throws Exception{
+        fx(()->{
+            var send=new Button();var hint=new Label();var files=new ListView<Path>();
+            var answer=new TextArea();var hours=new TextField();var minutes=new TextField();
+            var rating=new javafx.beans.property.SimpleIntegerProperty();
+            FxWorkspace.bindSubmissionRequirements(send,hint,files,answer,hours,minutes,rating);
+            assertTrue(send.isDisabled());assertTrue(hint.isManaged());
+            assertEquals("",hours.getText());assertEquals("",minutes.getText());
+            hours.setText("00");minutes.setText("30");rating.set(5);answer.setText("  ");
+            assertTrue(send.isDisabled());assertTrue(hint.getText().contains("Текстовый ответ"));
+            files.getItems().add(temp.resolve("answer.pdf"));assertFalse(send.isDisabled());
+            files.getItems().clear();assertTrue(send.isDisabled());
+            answer.setText("Ответ");assertFalse(send.isDisabled());assertFalse(hint.isManaged());
+            minutes.setText("60");assertTrue(send.isDisabled());
+            minutes.setText("00");assertTrue(send.isDisabled());
+            hours.setText("02");assertFalse(send.isDisabled());
+            rating.set(0);assertTrue(send.isDisabled());rating.set(6);assertTrue(send.isDisabled());
+            rating.set(1);assertFalse(send.isDisabled());
+            var restored=new Button();
+            FxWorkspace.bindSubmissionRequirements(restored,new Label(),files,answer,hours,minutes,rating);
+            assertFalse(restored.isDisabled());return null;
+        });
+    }
 }

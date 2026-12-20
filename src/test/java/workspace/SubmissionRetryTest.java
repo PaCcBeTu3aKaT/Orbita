@@ -68,4 +68,15 @@ class SubmissionRetryTest {
         assertDoesNotThrow(()->new WorkSubmission.Form("42",0,List.of(),"Ответ",0,30,4,""));
         assertDoesNotThrow(()->new WorkSubmission.Form("42",0,List.of(root.resolve("file.pdf")),"",0,30,4,""));
     }
+
+    @Test void rejectedFormKeepsFilesAndOriginalUncertainty()throws Exception{
+        var drafts=new SubmissionDrafts(root);
+        for(int code:List.of(400,413,415,422))for(boolean uncertain:List.of(false,true)){
+            var original=draft(uncertain);
+            assertThrows(TopAcademySource.SubmissionRejectedException.class,()->drafts.send("42",original,()->{
+                throw new TopAcademySource.SubmissionRejectedException(code);
+            }));
+            assertEquals(original,drafts.load("42"));
+        }
+    }
 }

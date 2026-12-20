@@ -616,13 +616,21 @@ public final class TopAcademySource implements JournalSource {
             try {created=transport.execute(baseRequest(baseUrl+"/homework/operations/create").header("Authorization","Bearer "+token).post(body.build()).build());}
             // An explicit authentication/access rejection is different from a lost response.
             // Never resend the create POST here, including after a session renewal.
-            catch(AuthException | AccessDeniedException rejected){throw rejected;}
+            catch(AuthException | AccessDeniedException | SubmissionRejectedException rejected){throw rejected;}
             catch(IOException e){throw new IOException("Отправка не подтверждена. Синхронизируйте задания перед повтором. "+e.getMessage(),e);}
-            String id=text(pick(created,"id"));if(id.isBlank())id=text(pick(pick(created,"data"),"id"));
+            String id=receiptId(pick(created,"id"));
+            if(id.isBlank())id=receiptId(pick(pick(created,"data"),"id"));
             if(id.isBlank())throw new IOException("Сервер не подтвердил ID. Проверьте статус перед повторной отправкой.");
             ObjectNode review=jsonMapper.createObjectNode();review.putNull("id");review.put("idDomZad",Integer.parseInt(form.homeworkId()));review.putNull("idStud");review.put("mark",form.rating());review.put("comment",form.comment());var tags=review.putArray("tags");form.tags().forEach(tags::add);
             var ratingBody=new okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM).addFormDataPart("EvaluationHomeworkForm",review.toString()).build();
-            boolean saved=true;try{transport.execute(baseRequest(baseUrl+"/homework/evaluation/operations/save").header("Authorization","Bearer "+token).post(ratingBody).build());}catch(IOException e){saved=false;}
+            boolean saved;
+            try{
+                JsonNode feedback=transport.execute(baseRequest(baseUrl+"/homework/evaluation/operations/save")
+                    .header("Authorization","Bearer "+token).post(ratingBody).build());
+                saved=feedback!=null&&!feedback.isNull()&&!feedback.isMissingNode()
+                    &&!(feedback.isBoolean()&&!feedback.booleanValue())
+                    &&!(feedback.path("success").isBoolean()&&!feedback.path("success").booleanValue());
+            }catch(IOException e){saved=false;}
             return new ru.javajournal.core.service.WorkSubmission.Result(id,saved);
     }
 
@@ -635,13 +643,33 @@ public final class TopAcademySource implements JournalSource {
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
     }
 
-    private static JsonNode execute(OkHttpClient client, Request req) throws IOException {
+    private static String receiptId(JsonNode value){
+        if(!value.isTextual()&&!value.isIntegralNumber())return "";
+        String id=value.asText().strip();
+        return id.matches("0+|-[0-9]+")?"":id;
+    }
+
+    public static final class SubmissionRejectedException extends IOException {
+        public SubmissionRejectedException(int status){
+            super(switch(status){
+                case 413 -> "Академия отклонила слишком большое вложение. Уменьшите файл и повторите отправку.";
+                case 415 -> "Академия не принимает этот формат файла. Выберите другой файл.";
+                case 400,422 -> "Академия отклонила данные работы. Проверьте ответ, вложения и время выполнения.";
+                default -> throw new IllegalArgumentException("Неизвестный отказ при сдаче");
+            }+" (HTTP "+status+")");
+        }
+    }
+
+    static JsonNode execute(OkHttpClient client, Request req) throws IOException {
         try (Response response = client.newCall(req).execute()) {
             int status = response.code();
             if (status == 403) throw new AccessDeniedException("Академия отказала в доступе (HTTP 403).");
             if (status == 401 || (req.url().encodedPath().endsWith("/auth/login") && status == 400)) {
                 throw new AuthException("Вход отклонён или сессия истекла (HTTP " + status + ").");
             }
+            if (req.method().equals("POST") && req.url().encodedPath().endsWith("/homework/operations/create")
+                    && (status==400||status==413||status==415||status==422))
+                throw new SubmissionRejectedException(status);
             if (!response.isSuccessful()) throw new IOException("Ошибка сервера TOP Academy: HTTP " + status);
             if (response.body() == null) throw new IOException("Сервер вернул пустой ответ.");
             try { return jsonMapper.readTree(response.body().string()); }

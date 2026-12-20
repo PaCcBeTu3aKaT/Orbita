@@ -445,7 +445,17 @@ public final class FxWorkspace extends Application {
 
     private void submitHomework(Homework h){
         if(store==null){showNotice("Откройте профиль Орбиты");return;}
-        var existing=submissionWindows.get(h.id());if(existing!=null){if(existing.getDialogPane().getScene().getWindow() instanceof Stage w){w.toFront();w.requestFocus();}return;}
+        for(var window:windows){
+            if(window.store!=store)continue;
+            var existing=window.submissionWindows.get(h.id());
+            if(existing!=null){
+                if(existing.getDialogPane().getScene().getWindow() instanceof Stage w){
+                    w.setIconified(false);w.toFront();w.requestFocus();
+                }
+                return;
+            }
+        }
+        if(AcademyPoll.submitting(store.root,h.id())){showNotice("Работа уже отправляется. Дождитесь ответа Академии.");return;}
         Homework fresh=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);var access=SubmissionAccess.assess(fresh,source!=null,busy);if(!access.enabled()){showNotice(access.explanation());return;}
         var ws=store;SubmissionDrafts drafts;SubmissionDrafts.Draft saved;try{drafts=new SubmissionDrafts(ws.root);saved=drafts.load(h.id());}catch(IOException ex){error(ex);return;}
         try{if(!SubmissionHistory.unobserved(ws.root,h.id()).isEmpty()){
@@ -478,6 +488,10 @@ public final class FxWorkspace extends Application {
         VBox feedbackContent=new VBox(10,row(localizedLabel("Часы",null),hours,localizedLabel("Минуты",null),minutes),ratingQuestion,stars,chips,commentBlock);
         ResponsiveTaskDetail submissionBody=new ResponsiveTaskDetail(content,feedbackContent);submissionBody.setId("submission-responsive");ScrollPane submissionScroll=new ScrollPane(submissionBody);submissionScroll.setFitToWidth(true);submissionScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);submissionScroll.setPrefViewportHeight(620);d.getDialogPane().setContent(submissionScroll);d.getDialogPane().setPrefWidth(590);
         ButtonType send=new ButtonType(UiLanguage.text("Отправить"),ButtonBar.ButtonData.OK_DONE);d.getDialogPane().getButtonTypes().addAll(send,ButtonType.CANCEL);
+        Label requirements=new Label();requirements.setId("submission-requirements");
+        requirements.setWrapText(true);requirements.getStyleClass().add("muted");
+        feedbackContent.getChildren().add(requirements);
+        bindSubmissionRequirements(d.getDialogPane().lookupButton(send),requirements,files,answer,hours,minutes,rating);
         var draft=new java.util.concurrent.atomic.AtomicReference<ru.javajournal.core.service.WorkSubmission.Form>();d.getDialogPane().lookupButton(send).addEventFilter(javafx.event.ActionEvent.ACTION,e->{try{if(store!=ws)throw new IllegalStateException("Профиль изменился");var currentTask=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);var decision=SubmissionAccess.assess(currentTask,source!=null,busy);if(!decision.enabled())throw new IllegalStateException(decision.explanation());if(AcademyPoll.running(ws.root))throw new IllegalStateException("Дождитесь обновления заданий");if(rating.get()==0)throw new IllegalArgumentException("Выберите оценку задания");var duration=ru.javajournal.core.service.WorkSubmission.parseDuration(hours.getText(),minutes.getText());draft.set(new ru.javajournal.core.service.WorkSubmission.Form(h.id(),h.type(),List.copyOf(files.getItems()),answer.getText(),duration.hours(),duration.minutes(),rating.get(),List.copyOf(tags),comment.getText()));if(!confirm("Отправить работу",(currentTask.status()==HomeworkStatus.deleted?decision.explanation()+"\n\n":"")+"Отправить выбранные файлы и ответ в Академию ТОП?"))e.consume();}catch(RuntimeException ex){error(ex);e.consume();}});
         d.setOnHidden(event->{submissionWindows.remove(h.id());boolean sending=d.getResult()==send&&draft.get()!=null;var savedDraft=new SubmissionDrafts.Draft(files.getItems().stream().map(Path::toString).toList(),answer.getText(),hours.getText(),minutes.getText(),rating.get(),List.copyOf(tags),comment.getText(),saved.uncertain());try{drafts.save(h.id(),savedDraft);}catch(IOException ex){error(ex);return;}if(!sending)return;
         // The confirmation dialog runs an event loop: a background sync can start
@@ -487,7 +501,11 @@ public final class FxWorkspace extends Application {
         var decision=SubmissionAccess.assess(currentTask,source!=null,false);
         if(!decision.enabled()){showNotice(decision.explanation());return;}
         var src=source;
-        retryChecked.remove(h.id());List<Homework> beforeSend=List.copyOf(all);
+        List<Homework> beforeSend=List.copyOf(all);
+        if(!AcademyPoll.beginSubmission(ws.root,h.id())){
+            showNotice("Черновик сохранён. Дождитесь завершения операции и повторите отправку.");return;
+        }
+        for(var window:windows)if(window.store==ws)window.retryChecked.remove(h.id());
         work("Отправка работы…",()->{
             var form=draft.get();
             try(var prepared=ru.javajournal.core.service.WorkSubmission.prepare(form)){
@@ -497,11 +515,22 @@ public final class FxWorkspace extends Application {
                 boolean durable=true;
                 try{attempt.accepted(result);ws.saveHomework(updated);drafts.remove(h.id());}catch(IOException ex){durable=false;}
                 return new SubmissionOutcome(result,updated,durable);
+            }finally{AcademyPoll.finishSubmission(ws.root,h.id());}
+        },outcome->{
+            var result=outcome.result();
+            var accepted=outcome.tasks().stream().filter(task->task.id().equals(h.id())).findFirst().orElseThrow();
+            for(var window:List.copyOf(windows)){
+                if(window.store!=ws||window.closed)continue;
+                window.all.replaceAll(task->task.id().equals(h.id())?accepted:task);
+                if(window.academic!=null)window.academic.sync(window.all);
+                window.fillSubjects();
             }
-        },outcome->{var result=outcome.result();all.clear();all.addAll(outcome.tasks());if(academic!=null)academic.sync(all);fillSubjects();ChangeJournal.add(ws.root,"Работа отправлена",h.id());String message="Работа принята сервером: "+result.submissionId()+(result.reviewSaved()?"":". Отзыв не сохранён. Не отправляйте работу повторно.")+(outcome.durable()?"":". Не удалось завершить локальную запись. Не отправляйте повторно; проверьте статус в Академии.");Alert a=new Alert(Alert.AlertType.INFORMATION,message,ButtonType.OK);styleDialog(a);a.setHeaderText(null);a.showAndWait();javafx.application.Platform.runLater(this::sync);},ex->{
+            ChangeJournal.add(ws.root,"Работа отправлена",h.id());String message="Работа принята сервером: "+result.submissionId()+(result.reviewSaved()?"":". Отзыв не сохранён. Не отправляйте работу повторно.")+(outcome.durable()?"":". Не удалось завершить локальную запись. Не отправляйте повторно; проверьте статус в Академии.");Alert a=new Alert(Alert.AlertType.INFORMATION,message,ButtonType.OK);styleDialog(a);a.setHeaderText(null);a.showAndWait();javafx.application.Platform.runLater(this::sync);},ex->{
             if(ex instanceof TopAcademySource.AuthException){
                 showNotice("Сессия Академии истекла. Черновик сохранён; обновляем соединение. После обновления можно отправить работу снова.");
                 Platform.runLater(this::sync);
+            }else if(ex instanceof TopAcademySource.SubmissionRejectedException){
+                showNotice(ex.getMessage()+" Черновик сохранён.");
             }else if(ex instanceof TopAcademySource.AccessDeniedException){
                 showNotice("Академия отклонила отправку. Черновик сохранён. Проверьте доступ к заданию.");
             }else error(ex);
@@ -619,6 +648,23 @@ public final class FxWorkspace extends Application {
     private void createAt(boolean folder,String name,Homework h){var ws=store;Path dir=current;work("Создание…",()->{Path p=Disk.unique(checked(ws,dir),WorkspaceRules.safeName(name));if(folder)Files.createDirectory(p);else Files.createFile(p);if(h!=null)ws.bind(p,h);operations.created(p);return p;},p->{sound(NotificationSounds.Event.FILE_CREATED);if(h!=null){scan();}else createdFile(p);});}
     private void renameFile(boolean byTask){if(busy||chosen().size()!=1)return;Path from=chosen().getFirst();if(protectedFolder(from)){UiLanguage.display(status,"Служебные папки защищены");return;}if(generatedFolder(from)&&!confirm("Переименование","Стандартная учебная папка может быть создана заново при синхронизации. Продолжить?"))return;if(!byTask){beginInlineRename(from);return;}Homework h=chooseTask();if(h==null)return;String def=assignmentName(h,Files.isDirectory(from)?"":extension(from));beginInlineRename(from,def,h);}
     private static String extension(Path p){String n=p.getFileName().toString();int i=n.lastIndexOf('.');return i>0?n.substring(i):"";}
+    static void bindSubmissionRequirements(Node send,Label hint,ListView<Path> files,TextArea answer,
+            TextField hours,TextField minutes,javafx.beans.property.IntegerProperty rating){
+        var missing=javafx.beans.binding.Bindings.createStringBinding(()->{
+            List<String> problems=new ArrayList<>();
+            if(files.getItems().isEmpty()&&answer.getText().isBlank())problems.add("добавьте файл или заполните «Текстовый ответ»");
+            try{ru.javajournal.core.service.WorkSubmission.parseDuration(hours.getText(),minutes.getText());}
+            catch(IllegalArgumentException ex){problems.add(ex.getMessage());}
+            if(rating.get()<1||rating.get()>5)problems.add("выберите от 1 до 5 звёзд");
+            if(problems.isEmpty())return "";
+            String message=String.join(". ",problems.stream().map(t->Character.toUpperCase(t.charAt(0))+t.substring(1)).toList());
+            return message+".";
+        },files.getItems(),answer.textProperty(),hours.textProperty(),minutes.textProperty(),rating);
+        hint.textProperty().bind(missing);
+        hint.visibleProperty().bind(missing.isNotEmpty());hint.managedProperty().bind(hint.visibleProperty());
+        send.disableProperty().bind(missing.isNotEmpty());
+    }
+
     static void timeField(TextField field,String initial,String id){
         field.setId(id);field.setAlignment(Pos.CENTER);field.setPrefColumnCount(3);
         field.setTextFormatter(new TextFormatter<String>(change->change.getControlNewText().matches("[0-9]{0,2}")?change:null));
