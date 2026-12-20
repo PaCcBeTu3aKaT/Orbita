@@ -1,0 +1,118 @@
+name: Orbita installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installers:
+    if: github.ref == 'refs/heads/main'
+    name: Orbita ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: windows-x64
+            extension: exe
+          - os: ubuntu-24.04
+            target: linux-x64
+            extension: deb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '27'
+          architecture: x64
+
+      - name: Prepare Debian packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fakeroot dpkg-dev libgtk-3-0t64 libasound2t64 xvfb xauth
+
+      - name: Locate WiX
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ($env:WIX -and (Test-Path "$env:WIX\bin\candle.exe")) {
+            "$env:WIX\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } elseif (!(Get-Command wix.exe -ErrorAction SilentlyContinue) -and
+                    !(Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset --version=3.14.1 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+            $bin = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
+            if (!(Test-Path "$bin\light.exe")) { throw 'WiX tools missing' }
+            $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Run regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a ./gradlew --no-daemon clean test
+          else
+            ./gradlew --no-daemon clean test
+          fi
+
+      - name: Verify packaged registration and build application image
+        shell: bash
+        env:
+          ORBITA_GOOGLE_CLIENT_ID: ${{ secrets.ORBITA_GOOGLE_CLIENT_ID }}
+          ORBITA_GOOGLE_CLIENT_SECRET: ${{ secrets.ORBITA_GOOGLE_CLIENT_SECRET }}
+          ORBITA_GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.ORBITA_GOOGLE_DRIVE_CLIENT_ID }}
+          ORBITA_GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.ORBITA_GOOGLE_DRIVE_CLIENT_SECRET }}
+          ORBITA_YANDEX_CLIENT_ID: ${{ secrets.ORBITA_YANDEX_CLIENT_ID }}
+          ORBITA_YANDEX_CLIENT_SECRET: ${{ secrets.ORBITA_YANDEX_CLIENT_SECRET }}
+          ORBITA_YANDEX_DRIVE_CLIENT_ID: ${{ secrets.ORBITA_YANDEX_DRIVE_CLIENT_ID }}
+          ORBITA_YANDEX_DRIVE_CLIENT_SECRET: ${{ secrets.ORBITA_YANDEX_DRIVE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          : "${ORBITA_GOOGLE_CLIENT_ID:?Missing Google desktop client ID}"
+          : "${ORBITA_GOOGLE_CLIENT_SECRET:?Missing Google desktop registration}"
+          ./gradlew --no-daemon packageApp
+
+      - name: Create Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path build/package-app/Orbita/Orbita.exe)) { throw 'Missing launcher' }
+          jpackage --type exe --name Orbita --app-image build/package-app/Orbita --dest build/installers --win-menu --win-shortcut --win-dir-chooser --win-upgrade-uuid 37527989-5237-49b0-8235-20cb57db0e39
+          if ($LASTEXITCODE -ne 0) { throw 'EXE packaging failed' }
+
+      - name: Create Debian installer
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          test -x build/package-app/Orbita/bin/Orbita
+          jpackage --type deb --name Orbita --app-image build/package-app/Orbita --dest build/installers --linux-package-name orbita --linux-shortcut --linux-app-category Education
+          dpkg-deb --info build/installers/*.deb
+
+      - name: Check installer and write SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/installers
+          packages=(*.${{ matrix.extension }})
+          [[ ${#packages[@]} == 1 && -s "${packages[0]}" ]]
+          sha256sum "${packages[0]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbita-${{ matrix.target }}-${{ github.run_id }}
+          path: |
+            build/installers/*.${{ matrix.extension }}
+            build/installers/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

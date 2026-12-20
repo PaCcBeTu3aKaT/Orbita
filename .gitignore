@@ -6,11 +6,10 @@ build/
 *.iml
 .env
 
-/molot.zip
-
 /verification/
-/.gradle/
-/build/
+*.jfr
+*.hprof
+/.orbita-diagnostics/
 /.env.local
 /libs/pdfbox-app-3.0.8.jar
 /libs/pdfbox-*.part

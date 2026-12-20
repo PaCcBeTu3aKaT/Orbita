@@ -21,14 +21,12 @@ Write-Host "JAVA_HOME: $env:JAVA_HOME"
 if ($env:JAVAFX_HOME) { Write-Host "JAVAFX_HOME: $env:JAVAFX_HOME" }
 $packagedJar = Join-Path $PSScriptRoot 'lib\orbita-app.jar'
 $hasPackagedJar = Test-Path -LiteralPath $packagedJar -PathType Leaf
-$legacyPackage = !(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'gradlew.bat')) -and
-    (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'lib') -PathType Container)
-if ($Mode -eq "run" -and ($hasPackagedJar -or $legacyPackage)) {
+if ($Mode -eq "run" -and $hasPackagedJar) {
     if (!$env:JAVAFX_HOME) { throw 'JavaFX SDK 27 not found. Set JAVAFX_HOME to the SDK directory.' }
     $fxLib = Join-Path $env:JAVAFX_HOME 'lib'
     $libraries = Join-Path $PSScriptRoot 'lib\*'
     # Put the exact application JAR first, even if an old build is left in lib.
-    if ($hasPackagedJar) { $libraries = "$packagedJar;$libraries" }
+    $libraries = "$packagedJar;$libraries"
     Write-Host 'Starting packaged Orbita (not Gradle source build).'
     & (Join-Path $env:JAVA_HOME 'bin\java.exe') --module-path $fxLib --add-modules 'javafx.controls,javafx.media,jfx.incubator.richtext' '--enable-native-access=javafx.graphics,javafx.media,ALL-UNNAMED' -cp $libraries workspace.Main
     exit $LASTEXITCODE

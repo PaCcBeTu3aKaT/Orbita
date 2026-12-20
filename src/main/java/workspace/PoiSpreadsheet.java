@@ -30,7 +30,7 @@ final class PoiSpreadsheet {
     static long pid(){return workerPid;}
     static boolean available(){try{Class.forName("org.apache.poi.ss.usermodel.WorkbookFactory",false,PoiSpreadsheet.class.getClassLoader());return true;}catch(ClassNotFoundException|LinkageError ex){return false;}}
     static OfficePreview.Workbook read(Path path)throws IOException{
-        if(!available())throw new IOException("Для XLS добавьте Apache POI (см. DOCUMENT_ENGINES.md)");
+        if(!available())throw new IOException("Для просмотра XLS требуется Apache POI. Проверьте комплект библиотек Орбиты.");
         path=path.toAbsolutePath().normalize();
         long size=Files.size(path);
         if(size>80L*1024*1024)throw new IOException("Книга больше 80 МБ");
