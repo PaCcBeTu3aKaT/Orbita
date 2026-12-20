@@ -191,7 +191,7 @@ public final class FxWorkspace extends Application {
     private void demo(){work("Подготовка рабочей среды…",()->{WorkspaceStore ws=new WorkspaceStore(WorkspaceBrand.root(prefs,true));LocalDate d=LocalDate.now();List<Homework> h=List.of(sample("demo27","Введение в Python","Урок №27",d.plusDays(3),0,HomeworkStatus.pending),sample("demo26","Введение в Python","Урок №26",d.plusDays(1),1,HomeworkStatus.review),sample("demo11","Информатика РПО","Урок №11",d.plusDays(5),0,HomeworkStatus.pending),sample("demo10","Информатика РПО","Урок №10",d.minusDays(2),0,HomeworkStatus.done));prepare(ws,h);return new DemoStartup(new Session(ws,null,h),DemoExamples.trySeed(ws.root));},result->{install(result.session());result.warning().ifPresent(w->status.setText(UiLanguage.text("Примеры не установлены: ")+w));});}
     private static Homework sample(String id,String subj,String title,LocalDate date,int type,HomeworkStatus s){return new Homework(id,subj,title,"Демонстрационное задание. Создайте программу и проверьте результат.",date,"Преподаватель",s,s==HomeworkStatus.done?5:null,"","","","","","",type,List.of(new Homework.Attachment("demo:"+id+":1","Задание.py"),new Homework.Attachment("demo:"+id+":2","Пример.txt")),s==HomeworkStatus.done||s==HomeworkStatus.review?List.of(new Homework.Attachment("demo:"+id+":mine","Решение.py")):List.of());}
     private static void prepare(WorkspaceStore ws,List<Homework> list)throws IOException{for(Homework h:list)WorkspaceLayout.prepare(ws.root.toFile(),h.subject());}
-    private void install(Session s){dismissWelcome();stopUpdateCheck();stopVersionWatcher();boolean newProfile=store==null||!store.root.equals(s.store().root);if(newProfile){recentRevision++;recentFiles.getItems().clear();recentData=Map.of();retryChecked.clear();directoryIndex.clear();filePresentation.clearCache();TileNameCache.clear();PdfPreview.clearCache();}if(newProfile&&!Boolean.getBoolean("jw.demo")&&!extraWindow){try{if(store!=null&&!skipProfileSettingsSave)ProfilePreferences.save(store.root,prefs);String owner=prefs.get("profile.settings.owner","");if(!owner.isBlank()&&!owner.equals(s.store().root.toString())||Files.exists(ProfilePreferences.file(s.store().root)))ProfilePreferences.load(s.store().root,prefs);prefs.put("profile.settings.owner",s.store().root.toString());skipProfileSettingsSave=false;reloadProfileSettings();}catch(Exception e){error(e);}}closeTaskWindows();if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(store!=null&&!store.root.equals(s.store().root)){if(source!=null&&source!=s.source()){AcademySessionStore.forget(source);source.disableReauthentication();}Thread.ofVirtual().start(()->{PreviewEngine.close();PoiSpreadsheet.close();});cloudDrives.clear();DownloadCenter.INSTANCE.discardProfile(store.root);notifications.clear();technicalQueue.clear();}if(academic!=null)academic.flush();pendingRename=null;renameAfterScan=null;store=s.store();try{profileInfo=OrbitaProfile.open(store.root);}catch(Exception ex){profileInfo=null;error(ex);}if(!Boolean.getBoolean("jw.demo")){GitHubSessionStore.selectProfile(store.root,foreignComputer);if(repositoryBrowser!=null)repositoryBrowser.profileChanged();}offlineProfile=s.offline();externalProfile=Files.isRegularFile(store.root.resolve(".journal/external-profile"),LinkOption.NOFOLLOW_LINKS);downloadProfile.set(store.root);if(source!=null&&source!=s.source()){AcademySessionStore.forget(source);source.disableReauthentication();}source=s.source();if(initialSession==null){operations=new OperationHistory();clipboardHistory=new ClipboardHistory();mutationGate=new Object();}directoryTabs.clear();closedTabs.clear();activeTab=0;secondPath=null;if(secondPanel!=null&&splitView!=null)toggleSecond();secondPanel=null;rightActive=false;all.clear();all.addAll(s.tasks());if(topNotices!=null)topNotices.attach(store.root);if(academic!=null)academic.attach(store.root,all,offlineProfile);current=store.root;back.clear();forward.clear();clipboard=List.of();UiLanguage.display(account,profileInfo!=null&&!profileInfo.name().isBlank()?profileInfo.name():offlineProfile?"Академия ТОП (офлайн)":source==null?(externalProfile?"Профиль Орбиты":Boolean.getBoolean("jw.demo")?"Демо-режим":foreignComputer?"Гостевое пространство":"Локальный профиль"):"Академия ТОП");fillSubjects();restoreTabs();refreshTagFilters();updatePins();loadTemplates();clearFiles();scan();refreshCloudLabels();scheduleBackup();scheduleWorkSync();scheduleAcademyReconnect();startVersionWatcher();scheduleUpdateCheck();if(!extraWindow)PerformanceMetrics.startup("profile");if(newProfile&&!extraWindow&&!foreignComputer)Platform.runLater(()->restoreWorkSyncDrive(s.store()));}
+    private void install(Session s){dismissWelcome();stopUpdateCheck();stopVersionWatcher();boolean newProfile=store==null||!store.root.equals(s.store().root);if(newProfile){recentRevision++;recentFiles.getItems().clear();recentData=Map.of();retryChecked.clear();directoryIndex.clear();filePresentation.clearCache();TileNameCache.clear();PdfPreview.clearCache();PoiSpreadsheet.clearCache();}if(newProfile&&!Boolean.getBoolean("jw.demo")&&!extraWindow){try{if(store!=null&&!skipProfileSettingsSave)ProfilePreferences.save(store.root,prefs);String owner=prefs.get("profile.settings.owner","");if(!owner.isBlank()&&!owner.equals(s.store().root.toString())||Files.exists(ProfilePreferences.file(s.store().root)))ProfilePreferences.load(s.store().root,prefs);prefs.put("profile.settings.owner",s.store().root.toString());skipProfileSettingsSave=false;reloadProfileSettings();}catch(Exception e){error(e);}}closeTaskWindows();if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(store!=null&&!store.root.equals(s.store().root)){if(source!=null&&source!=s.source()){AcademySessionStore.forget(source);source.disableReauthentication();}Thread.ofVirtual().start(()->{PreviewEngine.close();PoiSpreadsheet.close();});cloudDrives.clear();DownloadCenter.INSTANCE.discardProfile(store.root);notifications.clear();technicalQueue.clear();}if(academic!=null)academic.flush();pendingRename=null;renameAfterScan=null;store=s.store();try{profileInfo=OrbitaProfile.open(store.root);}catch(Exception ex){profileInfo=null;error(ex);}if(!Boolean.getBoolean("jw.demo")){GitHubSessionStore.selectProfile(store.root,foreignComputer);if(repositoryBrowser!=null)repositoryBrowser.profileChanged();}offlineProfile=s.offline();externalProfile=Files.isRegularFile(store.root.resolve(".journal/external-profile"),LinkOption.NOFOLLOW_LINKS);downloadProfile.set(store.root);if(source!=null&&source!=s.source()){AcademySessionStore.forget(source);source.disableReauthentication();}source=s.source();if(initialSession==null){operations=new OperationHistory();clipboardHistory=new ClipboardHistory();mutationGate=new Object();}directoryTabs.clear();closedTabs.clear();activeTab=0;secondPath=null;if(secondPanel!=null&&splitView!=null)toggleSecond();secondPanel=null;rightActive=false;all.clear();all.addAll(s.tasks());if(topNotices!=null)topNotices.attach(store.root);if(academic!=null)academic.attach(store.root,all,offlineProfile);current=store.root;back.clear();forward.clear();clipboard=List.of();UiLanguage.display(account,profileInfo!=null&&!profileInfo.name().isBlank()?profileInfo.name():offlineProfile?"Академия ТОП (офлайн)":source==null?(externalProfile?"Профиль Орбиты":Boolean.getBoolean("jw.demo")?"Демо-режим":foreignComputer?"Гостевое пространство":"Локальный профиль"):"Академия ТОП");fillSubjects();restoreTabs();refreshTagFilters();updatePins();loadTemplates();clearFiles();scan();refreshCloudLabels();scheduleBackup();scheduleWorkSync();scheduleAcademyReconnect();startVersionWatcher();scheduleUpdateCheck();if(!extraWindow)PerformanceMetrics.startup("profile");if(newProfile&&!extraWindow&&!foreignComputer)Platform.runLater(()->restoreWorkSyncDrive(s.store()));}
     private void reloadProfileSettings(){try{Theme t=Theme.parse(prefs.get("theme",Theme.GRAPHITE.json()));try{UiLanguage.select(UiLanguage.valueOf(prefs.get("ui.language","MODERN")));}catch(IllegalArgumentException ex){UiLanguage.select(UiLanguage.MODERN);}try{Icons.select(Icons.Pack.valueOf(prefs.get("iconPack","LUCIDE")));}catch(IllegalArgumentException ex){Icons.select(Icons.Pack.LUCIDE);}Icons.weight(prefs.get("iconWeight","regular"));motionSpeed=prefs.getDouble("motionSpeed",1);motion.setSelected(prefs.getBoolean("motion",true));animations.configure(motion.isSelected(),motionSpeed);rename.setSelected(prefs.getBoolean("rename",true));grouping.setSelected(prefs.getBoolean("group",true));tileScale=Math.clamp(prefs.getDouble("tileScale",1),.65,1.5);colorIcons=prefs.getBoolean("colorIcons",true);tileMode=prefs.getBoolean("file.tileMode",true);if(sidebarController!=null)sidebarController.reload();if(backgroundAppearance!=null)backgroundAppearance.reload();apply(t);if(backgroundAppearance!=null)backgroundAppearance.themeChanged(t);WorkspaceBrand.icon(stage,prefs.getBoolean("brand.soviet",false));for(Node n:List.of(rename,grouping,motion))if(n.getParent() instanceof Pane parent)parent.getChildren().remove(n);pages.remove("Настройки");cloudLabels.clear();workSyncLabels.clear();if(page.equals("Настройки"))show(page);}catch(Exception e){error(e);}}
     private void saveProfileSettings(){if(store!=null&&!extraWindow&&!Boolean.getBoolean("jw.demo")&&!skipProfileSettingsSave)try{ProfilePreferences.save(store.root,prefs);}catch(Exception e){System.err.println("Orbita: could not save profile preferences: "+e.getClass().getSimpleName());}}
     private void scheduleAcademyReconnect(){
@@ -216,10 +216,9 @@ public final class FxWorkspace extends Application {
     private <T> void academyJob(WorkspaceStore ws,boolean background,Callable<T> job,Consumer<T> success,Consumer<Throwable> failure){
         if(busy||!AcademyPoll.tryStart(ws.root))return;
         if(!background)UiLanguage.display(status,"Синхронизация Академии…");
-        Object gate=mutationGate;
         academyJobThread=Thread.ofVirtual().start(()->{
             T result=null;Throwable problem=null;
-            try{synchronized(gate){result=job.call();}}catch(Exception ex){problem=ex;}
+            try{result=job.call();}catch(Exception ex){problem=ex;}
             T value=result;Throwable error=problem;
             Platform.runLater(()->{
                 AcademyPoll.finish(ws.root);academyJobThread=null;
@@ -252,7 +251,7 @@ public final class FxWorkspace extends Application {
             else if(requested)showNotice("Не удалось подключиться к Академии. Сохранённые задания доступны.");
         });
     }
-    private boolean canChangeProfile(){if(busy||store!=null&&AcademyPoll.running(store.root)||workSyncThread!=null||DownloadCenter.INSTANCE.hasActive()||windows.size()>1||!BACKUPS.isEmpty()||driveTabs.values().stream().anyMatch(CloudExplorer::inProgress)||!submissionWindows.isEmpty()){showNotice("Завершите операции и закройте дополнительные окна");return false;}if(editor!=null&&!editor.requestClose())return false;if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(backgroundAppearance!=null&&backgroundAppearance.editing()){showNotice("Сначала завершите редактирование оформления");return false;}return true;}
+    private boolean canChangeProfile(){if(busy||store!=null&&AcademyPoll.running(store.root)||workSyncThread!=null||DownloadCenter.INSTANCE.hasActive()||windows.size()>1||!BACKUPS.isEmpty()||driveTabs.values().stream().anyMatch(CloudExplorer::inProgress)||!submissionWindows.isEmpty()||store!=null&&pendingDrafts.stream().anyMatch(k->k.root().equals(store.root))){showNotice("Завершите операции и закройте дополнительные окна");return false;}if(editor!=null&&!editor.requestClose())return false;if(quickDialog!=null&&quickDialog.isShowing())quickDialog.close();if(backgroundAppearance!=null&&backgroundAppearance.editing()){showNotice("Сначала завершите редактирование оформления");return false;}return true;}
     private Path localRoot(){return WorkspaceBrand.root(prefs,false).resolve("Local");}
     private boolean signedIn(){return source!=null||offlineProfile||externalProfile||foreignComputer;}
     private void profileActions(MenuButton menu){
@@ -345,6 +344,7 @@ public final class FxWorkspace extends Application {
         if(store==null||busy||AcademyPoll.running(store.root))return;
         if(source==null){if(offlineProfile)reconnectAcademy(!background);else if(!background)status.setText("Подключите Академию ТОП для синхронизации");return;}
         var src=source;var ws=store;String beforeToken=src.sessionToken();CloudDrive sessionDrive=primaryAcademyDrive();
+        Object gate=mutationGate;
         List<Homework> previous=List.copyOf(all);
         academyJob(ws,background,()->{
             src.refresh();var snapshot=src.homeworkSnapshot();
@@ -352,7 +352,8 @@ public final class FxWorkspace extends Application {
                 var bound=verifiedPrimary(ws,sessionDrive);var folders=sessionDrive.workspaceFolders(false);
                 CloudAcademySession.refresh(CloudAcademySession.cloud(sessionDrive,folders.system()),bound,ws.root,src.sessionToken());
             }catch(Exception ignored){/* renewal does not invalidate working local session */}
-            var h=snapshot.merge(previous);prepare(ws,h);ws.saveHomework(h);
+            var h=snapshot.merge(previous);
+            synchronized(gate){prepare(ws,h);ws.saveHomework(h);}
             for(Homework task:snapshot.items())if(task.status()==HomeworkStatus.review||task.status()==HomeworkStatus.done)SubmissionHistory.observe(ws.root,task.id());
             return snapshot;
         },snapshot->{
@@ -457,12 +458,45 @@ public final class FxWorkspace extends Application {
         }
         if(AcademyPoll.submitting(store.root,h.id())){showNotice("Работа уже отправляется. Дождитесь ответа Академии.");return;}
         Homework fresh=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);var access=SubmissionAccess.assess(fresh,source!=null,busy);if(!access.enabled()){showNotice(access.explanation());return;}
-        var ws=store;SubmissionDrafts drafts;SubmissionDrafts.Draft saved;try{drafts=new SubmissionDrafts(ws.root);saved=drafts.load(h.id());}catch(IOException ex){error(ex);return;}
-        try{if(!SubmissionHistory.unobserved(ws.root,h.id()).isEmpty()){
-            if(fresh.status()!=HomeworkStatus.returned||!retryChecked.contains(h.id())){showNotice("Сервер уже подтвердил отправку. Дождитесь обновления статуса в Академии; повторная отправка заблокирована.");return;}
+        var ws=store;
+        var key=new DraftKey(ws.root,h.id());
+        draftIO(key,()->{
+            var drafts=new SubmissionDrafts(ws.root);
+            return new DraftState(drafts,drafts.load(h.id()),!SubmissionHistory.unobserved(ws.root,h.id()).isEmpty());
+        },state->{
+            if(store!=ws)return;
+            Homework task=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);
+            var decision=SubmissionAccess.assess(task,source!=null,busy);
+            if(!decision.enabled()){showNotice(decision.explanation());return;}
+            openSubmission(ws,task,state);
+        });
+    }
+    private record DraftKey(Path root,String id){}
+    private record DraftState(SubmissionDrafts drafts,SubmissionDrafts.Draft saved,boolean confirmed){}
+    // FX-thread reservations include detached windows and nested confirmation dialogs.
+    private static final Set<DraftKey> pendingDrafts=new HashSet<>();
+    private <T> void draftIO(DraftKey key,Callable<T> job,Consumer<T> done){
+        if(!pendingDrafts.add(key)){showNotice("Дождитесь обработки черновика");return;}
+        // A final save on window close must survive JavaFX shutdown.
+        Thread.ofPlatform().daemon(false).name("orbita-draft").start(()->{
+            try{
+                T result=job.call();
+                Platform.runLater(()->{
+                    try{if(!closed)done.accept(result);}
+                    finally{pendingDrafts.remove(key);}
+                });
+            }catch(Exception ex){
+                Platform.runLater(()->{pendingDrafts.remove(key);if(!closed)error(ex);});
+            }
+        });
+    }
+    private void openSubmission(WorkspaceStore ws,Homework h,DraftState state){
+        var drafts=state.drafts();
+        var saved=state.saved();
+        if(state.confirmed()){
+            if(h.status()!=HomeworkStatus.returned||!retryChecked.contains(h.id())){showNotice("Сервер уже подтвердил отправку. Дождитесь обновления статуса в Академии; повторная отправка заблокирована.");return;}
             if(!confirm("Работа возвращена?","Предыдущая сдача подтверждена сервером. Продолжайте только если в Академии действительно появилась новая отметка о возврате на доработку."))return;
-            SubmissionHistory.observe(ws.root,h.id());
-        }}catch(IOException ex){error(ex);return;}
+        }
         if(saved.uncertain()){if(!retryChecked.contains(h.id())){showNotice("Предыдущая отправка не подтверждена. Сначала полностью обновите задания и проверьте статус в Академии.");return;}if(!confirm("Отправка не подтверждена","Предыдущая попытка могла быть принята. Вы проверили статус в Академии и хотите продолжить вручную?"))return;}
         Dialog<ButtonType> d=new Dialog<>();d.initModality(Modality.NONE);styleDialog(d);d.setTitle(UiLanguage.text("Отправить работу")+" — "+h.title());
         ListView<Path> files=new ListView<>();files.prefHeightProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(()->{
@@ -493,7 +527,12 @@ public final class FxWorkspace extends Application {
         feedbackContent.getChildren().add(requirements);
         bindSubmissionRequirements(d.getDialogPane().lookupButton(send),requirements,files,answer,hours,minutes,rating);
         var draft=new java.util.concurrent.atomic.AtomicReference<ru.javajournal.core.service.WorkSubmission.Form>();d.getDialogPane().lookupButton(send).addEventFilter(javafx.event.ActionEvent.ACTION,e->{try{if(store!=ws)throw new IllegalStateException("Профиль изменился");var currentTask=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);var decision=SubmissionAccess.assess(currentTask,source!=null,busy);if(!decision.enabled())throw new IllegalStateException(decision.explanation());if(AcademyPoll.running(ws.root))throw new IllegalStateException("Дождитесь обновления заданий");if(rating.get()==0)throw new IllegalArgumentException("Выберите оценку задания");var duration=ru.javajournal.core.service.WorkSubmission.parseDuration(hours.getText(),minutes.getText());draft.set(new ru.javajournal.core.service.WorkSubmission.Form(h.id(),h.type(),List.copyOf(files.getItems()),answer.getText(),duration.hours(),duration.minutes(),rating.get(),List.copyOf(tags),comment.getText()));if(!confirm("Отправить работу",(currentTask.status()==HomeworkStatus.deleted?decision.explanation()+"\n\n":"")+"Отправить выбранные файлы и ответ в Академию ТОП?"))e.consume();}catch(RuntimeException ex){error(ex);e.consume();}});
-        d.setOnHidden(event->{submissionWindows.remove(h.id());boolean sending=d.getResult()==send&&draft.get()!=null;var savedDraft=new SubmissionDrafts.Draft(files.getItems().stream().map(Path::toString).toList(),answer.getText(),hours.getText(),minutes.getText(),rating.get(),List.copyOf(tags),comment.getText(),saved.uncertain());try{drafts.save(h.id(),savedDraft);}catch(IOException ex){error(ex);return;}if(!sending)return;
+        d.setOnHidden(event->{submissionWindows.remove(h.id());boolean sending=d.getResult()==send&&draft.get()!=null;var savedDraft=new SubmissionDrafts.Draft(files.getItems().stream().map(Path::toString).toList(),answer.getText(),hours.getText(),minutes.getText(),rating.get(),List.copyOf(tags),comment.getText(),saved.uncertain());
+        draftIO(new DraftKey(ws.root,h.id()),()->{
+            drafts.save(h.id(),savedDraft);
+            return savedDraft;
+        },stored->{
+        if(!sending)return;
         // The confirmation dialog runs an event loop: a background sync can start
         // or change the current task/session while it is displayed.
         if(store!=ws||AcademyPoll.running(ws.root)||busy){showNotice("Черновик сохранён. Дождитесь завершения операции и повторите отправку.");return;}
@@ -509,11 +548,13 @@ public final class FxWorkspace extends Application {
         work("Отправка работы…",()->{
             var form=draft.get();
             try(var prepared=ru.javajournal.core.service.WorkSubmission.prepare(form)){
+                if(state.confirmed())SubmissionHistory.observe(ws.root,h.id());
                 var attempt=SubmissionHistory.capture(ws.root,form,prepared);
                 var result=drafts.send(h.id(),savedDraft,()->src.submitPrepared(form,prepared));
                 var updated=beforeSend.stream().map(a->!a.id().equals(h.id())?a:new Homework(a.id(),a.subject(),a.title(),a.description(),a.due(),a.teacher(),HomeworkStatus.review,a.grade(),a.teacherComment(),a.teacherFileUrl(),a.studentFileUrl(),a.teacherFileName(),a.studentFileName(),a.studentAnswer(),a.type(),a.teacherFiles(),a.studentFiles())).toList();
                 boolean durable=true;
                 try{attempt.accepted(result);ws.saveHomework(updated);drafts.remove(h.id());}catch(IOException ex){durable=false;}
+                ChangeJournal.add(ws.root,"Работа отправлена",h.id());
                 return new SubmissionOutcome(result,updated,durable);
             }finally{AcademyPoll.finishSubmission(ws.root,h.id());}
         },outcome->{
@@ -525,7 +566,7 @@ public final class FxWorkspace extends Application {
                 if(window.academic!=null)window.academic.sync(window.all);
                 window.fillSubjects();
             }
-            ChangeJournal.add(ws.root,"Работа отправлена",h.id());String message="Работа принята сервером: "+result.submissionId()+(result.reviewSaved()?"":". Отзыв не сохранён. Не отправляйте работу повторно.")+(outcome.durable()?"":". Не удалось завершить локальную запись. Не отправляйте повторно; проверьте статус в Академии.");Alert a=new Alert(Alert.AlertType.INFORMATION,message,ButtonType.OK);styleDialog(a);a.setHeaderText(null);a.showAndWait();javafx.application.Platform.runLater(this::sync);},ex->{
+            String message="Работа принята сервером: "+result.submissionId()+(result.reviewSaved()?"":". Отзыв не сохранён. Не отправляйте работу повторно.")+(outcome.durable()?"":". Не удалось завершить локальную запись. Не отправляйте повторно; проверьте статус в Академии.");Alert a=new Alert(Alert.AlertType.INFORMATION,message,ButtonType.OK);styleDialog(a);a.setHeaderText(null);a.showAndWait();javafx.application.Platform.runLater(this::sync);},ex->{
             if(ex instanceof TopAcademySource.AuthException){
                 showNotice("Сессия Академии истекла. Черновик сохранён; обновляем соединение. После обновления можно отправить работу снова.");
                 Platform.runLater(this::sync);
@@ -534,6 +575,7 @@ public final class FxWorkspace extends Application {
             }else if(ex instanceof TopAcademySource.AccessDeniedException){
                 showNotice("Академия отклонила отправку. Черновик сохранён. Проверьте доступ к заданию.");
             }else error(ex);
+        });
         });
         });submissionWindows.put(h.id(),d);d.show();
     }
@@ -999,7 +1041,7 @@ public final class FxWorkspace extends Application {
             try{ProcessStatistics measurement=new ProcessStatistics();var first=measurement.sample();Thread.sleep(5000);var last=measurement.sample();String result="Режим: "+modeAtStart+"\n"+last.describe()+"\nПиковое использование между отсчётами не измеряется. Рекомендация требует сравнения режимов в одинаковой нагрузке.";Platform.runLater(()->{if(!closed){diagnostic.setText(result);runTest.setDisable(false);}});}
             catch(InterruptedException ex){Thread.currentThread().interrupt();Platform.runLater(()->{runTest.setDisable(false);diagnostic.setText("Замер прерван");});}
         });});
-        box.getChildren().addAll(localizedLabel("Режим работы",null),mode,label("Замеры реальных открытий документов в выбранном режиме. Подготовка и размещение измеряются отдельно; вывод кадра монитором не измеряется.","muted"),observed,runTest,diagnostic,localizedButton("Обновить показатели",null,sample),details,localizedButton("Очистить кэш предпросмотра",null,()->{filePresentation.clearCache();TileNameCache.clear();PdfPreview.clearCache();sample.run();}));return box;
+        box.getChildren().addAll(localizedLabel("Режим работы",null),mode,label("Замеры реальных открытий документов в выбранном режиме. Подготовка и размещение измеряются отдельно; вывод кадра монитором не измеряется.","muted"),observed,runTest,diagnostic,localizedButton("Обновить показатели",null,sample),details,localizedButton("Очистить кэш предпросмотра",null,()->{filePresentation.clearCache();TileNameCache.clear();PdfPreview.clearCache();PoiSpreadsheet.clearCache();sample.run();}));return box;
     }
 
     private String assignmentName(Homework h,String ext){
@@ -1288,7 +1330,7 @@ public final class FxWorkspace extends Application {
         if(store==null||extraWindow||foreignComputer||busy||workSyncThread!=null||DownloadCenter.INSTANCE.hasActive())return;
         String key=workSyncKey(p),folderId=prefs.get(key+".folder","");var drive=cloudDrives.get(p);if(!prefs.getBoolean(key,false)||folderId.isBlank()||drive==null){if(requested)showNotice("Включите синхронизацию и подключите основной диск");return;}
         var ws=store;var gate=mutationGate;Label info=workSyncLabels.get(p);if(info!=null)info.setText("Синхронизация…");
-        workSyncThread=Thread.ofVirtual().unstarted(()->{try{WorkSync.Result result;synchronized(gate){result=verifiedWorkSync(ws,drive,folderId).sync();}
+        workSyncThread=Thread.ofVirtual().unstarted(()->{try{WorkSync.Result result=verifiedWorkSync(ws,drive,folderId).sync(gate);
             Platform.runLater(()->{workSyncThread=null;if(closed||store!=ws)return;var label=workSyncLabels.get(p);if(label!=null)label.setText(result.toString());if(result.downloaded()>0){directoryIndex.clear();scan();scanSecond(false);}if(requested||!result.conflicts().isEmpty())showNotice(result+ (result.conflicts().isEmpty()?"":"; "+String.join(", ",result.conflicts().stream().limit(4).toList())));});
         }catch(Exception ex){Platform.runLater(()->{workSyncThread=null;if(closed||store!=ws)return;var label=workSyncLabels.get(p);String message="Синхронизация приостановлена: "+Objects.toString(ex.getMessage(),ex.getClass().getSimpleName());if(label!=null)label.setText(message);if(requested)error(ex);else System.err.println("Orbita: "+message);});}});workSyncThread.start();
     }
@@ -1679,14 +1721,24 @@ public final class FxWorkspace extends Application {
     private Path renameAfterScan;private List<Path> tabRestoreSelection=List.of();
     private void createdFile(Path p){newFileRename=true;renameAfterScan=p;fileSearch.clear();status.setText(UiLanguage.text("Создано: ")+p.getFileName());scan();}
     private void beginInlineRename(Path p){if(p!=null)beginInlineRename(p,p.getFileName().toString(),null);}
-    private void beginInlineRename(Path p,String initial,Homework task){if(p==null||busy||protectedFolder(p))return;selectPath(p);pendingRename=p;boolean openAfter=newFileRename;newFileRename=false;TextArea input=new TextArea(initial);input.setId("inline-file-name");input.setWrapText(true);input.setPrefRowCount(2);input.setMinHeight(42);input.setPrefHeight(53);input.setMaxHeight(80);input.setTextFormatter(new TextFormatter<String>(c->c.getText().contains("\n")||c.getText().contains("\r")?null:c));input.getStyleClass().add("inline-rename");Runnable commit=()->{if(!p.equals(pendingRename))return;String name=input.getText();if(name.isBlank())return;pendingRename=null;commitInline=null;inlineInput=null;renderFiles(lastEntries);var ws=store;work("Переименование…",()->{Path from=checked(ws,p),to=from.resolveSibling(WorkspaceRules.safeName(name));if(!from.equals(to)){Files.move(from,to);ws.moved(from,to);operations.moved(from,to);}if(task!=null)ws.bind(to,task);return to;},to->{if(!p.equals(to))sound(NotificationSounds.Event.RENAME);lastEntries=List.of();tabRestoreSelection=List.of(to);scan();if(openAfter&&prefs.getBoolean("openCreated",false)&&!Files.isDirectory(to))openPath(to);});};
-        if(tileMode){for(int i=0;i<visibleEntries.size();i++)if(p.equals(visibleEntries.get(i).path())){tiles.pin(i);break;}ToggleButton tile=(ToggleButton)tiles.getChildren().stream().filter(n->p.equals(n.getUserData())).findFirst().orElse(null);if(tile==null){pendingRename=null;return;}VBox graphic=(VBox)tile.getGraphic();graphic.setMouseTransparent(false);input.setMaxWidth(Math.max(80,tile.getWidth()-18));graphic.getChildren().set(1,input);}
-        else{files.applyCss();files.layout();ListCell<?> cell=(ListCell<?>)files.lookupAll(".list-cell").stream().filter(n->n instanceof ListCell<?> c&&c.getItem() instanceof FileEntry f&&p.equals(f.path())).findFirst().orElse(null);if(cell==null){pendingRename=null;return;}cell.setText(null);cell.setGraphic(input);cell.setPrefHeight(60);}
+    private void beginInlineRename(Path p,String initial,Homework task){if(p==null||busy||protectedFolder(p))return;selectPath(p);pendingRename=p;boolean openAfter=newFileRename;newFileRename=false;TextArea input=new TextArea(initial);input.setId("inline-file-name");input.setWrapText(true);input.setPrefRowCount(2);input.setMinHeight(42);input.setPrefHeight(53);input.setMaxHeight(80);input.setTextFormatter(new TextFormatter<String>(c->c.getText().contains("\n")||c.getText().contains("\r")?null:c));input.getStyleClass().add("inline-rename");
+        // Restore the original tile before refreshing so the virtual grid can reuse live nodes.
+        Runnable restore;
+        if(tileMode){for(int i=0;i<visibleEntries.size();i++)if(p.equals(visibleEntries.get(i).path())){tiles.pin(i);break;}ToggleButton tile=(ToggleButton)tiles.getChildren().stream().filter(n->p.equals(n.getUserData())).findFirst().orElse(null);if(tile==null){pendingRename=null;return;}VBox graphic=(VBox)tile.getGraphic();boolean transparent=graphic.isMouseTransparent();graphic.setMouseTransparent(false);input.setMaxWidth(Math.max(80,tile.getWidth()-18));Node original=graphic.getChildren().set(1,input);
+            restore=()->{
+                if(graphic.getChildren().size()>1&&graphic.getChildren().get(1)==input)
+                    graphic.getChildren().set(1,original);
+                graphic.setMouseTransparent(transparent);
+                tiles.unpin();
+            };
+        }
+        else{files.applyCss();files.layout();ListCell<?> cell=(ListCell<?>)files.lookupAll(".list-cell").stream().filter(n->n instanceof ListCell<?> c&&c.getItem() instanceof FileEntry f&&p.equals(f.path())).findFirst().orElse(null);if(cell==null){pendingRename=null;return;}cell.setText(null);cell.setGraphic(input);cell.setPrefHeight(60);restore=()->renderFiles(lastEntries);}
+        Runnable commit=()->{if(!p.equals(pendingRename))return;String name=input.getText();if(name.isBlank())return;pendingRename=null;commitInline=null;inlineInput=null;restore.run();var ws=store;work("Переименование…",()->{Path from=checked(ws,p),to=from.resolveSibling(WorkspaceRules.safeName(name));if(!from.equals(to)){Files.move(from,to);ws.moved(from,to,task);operations.moved(from,to);}else if(task!=null)ws.bind(to,task);return to;},to->{if(!p.equals(to))sound(NotificationSounds.Event.RENAME);lastEntries=List.of();tabRestoreSelection=List.of(to);scan();if(openAfter&&prefs.getBoolean("openCreated",false)&&!Files.isDirectory(to))openPath(to);});};
         input.addEventFilter(KeyEvent.KEY_PRESSED,e->{
             if((e.getCode()==KeyCode.BACK_SPACE||e.getCode()==KeyCode.DELETE)&&input.getSelection().getLength()>0&&!e.isShortcutDown()){
                 input.replaceSelection("");e.consume();return;
             }
-            if(e.getCode()==KeyCode.ENTER){commit.run();e.consume();}else if(e.getCode()==KeyCode.ESCAPE){pendingRename=null;commitInline=null;inlineInput=null;renderFiles(lastEntries);e.consume();}});inlineInput=input;commitInline=commit;Platform.runLater(()->{input.requestFocus();int dot=initial.lastIndexOf('.');if(dot>0&&!Files.isDirectory(p))input.selectRange(0,dot);else input.selectAll();});}
+            if(e.getCode()==KeyCode.ENTER){commit.run();e.consume();}else if(e.getCode()==KeyCode.ESCAPE){pendingRename=null;commitInline=null;inlineInput=null;restore.run();e.consume();}});inlineInput=input;commitInline=commit;Platform.runLater(()->{input.requestFocus();int dot=initial.lastIndexOf('.');if(dot>0&&!Files.isDirectory(p))input.selectRange(0,dot);else input.selectAll();});}
     private void showContext(double x,double y){if(context!=null)context.hide();context=new AnimatedContextMenu();context.setAutoHide(true);context.setConsumeAutoHidingEvents(false);context.setStyle(theme.css());context.getScene().getRoot().setStyle(theme.css());context.getScene().getStylesheets().setAll(root.getStylesheets());context.getStyleClass().add("jw-context");List<Path> sel=chosen();boolean empty=sel.isEmpty(),single=sel.size()==1;Path p=single?sel.getFirst():null;
         if(empty){Menu create=new Menu(UiLanguage.text("Создать"),Icons.icon("plus"));create.getItems().setAll(creationItems());context.getItems().addAll(create,localizedItem("Вставить","clipboard",this::paste),importMenu(),localizedItem("Папка по заданию","folder",this::createBoundFolder),localizedItem("Обновить","refresh-cw",this::scan));Menu sorting=UiLanguage.localized(new Menu(),"Сортировка");for(String value:fileSort.getItems())sorting.getItems().add(menu(value,()->fileSort.setValue(value)));context.getItems().add(sorting);context.getItems().stream().filter(m->UiLanguage.text("Вставить").equals(m.getText())).forEach(m->m.setDisable(!SystemClipboard.hasFiles()));}
         else{HBox actions=new HBox(5);for(Button b:List.of(localizedButton("","scissors",()->{context.hide();clip(true);}),localizedButton("","copy",()->{context.hide();clip(false);}),localizedButton("","clipboard",()->{context.hide();paste();}),localizedButton("","pencil",()->{context.hide();renameFile(false);}),localizedButton("В корзину","trash-2",()->{context.hide();trash();}))){b.setAccessibleText(switch(b.getGraphic()==null?"trash":actions.getChildren().size()+""){case "0"->"Вырезать";case "1"->"Копировать";case "2"->"Вставить";case "3"->"Переименовать";default->"В корзину";});b.setTooltip(new Tooltip(b.getAccessibleText()));actions.getChildren().add(b);}actions.getChildren().get(2).setDisable(!SystemClipboard.hasFiles());actions.getChildren().get(3).setDisable(!single);CustomMenuItem quick=new CustomMenuItem(actions,false);context.getItems().addAll(quick,new SeparatorMenuItem());if(single){context.getItems().addAll(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)?openFolderMenu(p):localizedItem("Открыть", "folder-open",this::open),localizedItem("Быстрый просмотр    Space","eye",this::previewFile),localizedItem("Переименовать по заданию…","pencil",()->renameFile(true)));if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))context.getItems().add(localizedItem("Открыть во внешней программе","external-link",()->external(p)));if(EditorFiles.editable(p))context.getItems().add(localizedItem("Открыть в редакторе Орбиты","file-code",()->edit(p)));context.getItems().add(item(store.marks("pin").containsKey(p)?"Открепить":"Закрепить","pin",()->togglePin(p)));if(extension(p).equalsIgnoreCase(".zip"))context.getItems().add(localizedItem("Распаковать ZIP","archive",()->unpack(p)));}context.getItems().add(localizedItem("Создать ZIP","archive",this::archive));Menu tags=new Menu(UiLanguage.text("Цветная метка"),Icons.icon("tag"));for(String name:availableTags()){MenuItem m=menu(tagName(name),()->tagSelected(name));String color=tagColor(name);m.setGraphic(color==null?Icons.icon("x",12):new javafx.scene.shape.Circle(6,Color.web(color)));tags.getItems().add(m);}tags.getItems().add(localizedMenu("Своя метка…",this::customTag));context.getItems().addAll(tags,localizedItem("Копировать путь","copy",()->{ClipboardContent c=new ClipboardContent();c.putString(String.join("\n",sel.stream().map(Path::toString).toList()));Clipboard.getSystemClipboard().setContent(c);clipboardHistory.addText(c.getString());UiLanguage.display(status,"Путь скопирован");}),new SeparatorMenuItem(),localizedItem("Свойства    Alt+Enter","info",this::properties));}if(!empty&&!cloudDrives.isEmpty()){Menu cloud=new Menu("Выгрузить в облако");for(var provider:cloudDrives.keySet())cloud.getItems().add(menu(provider.disk,()->cloudUpload(provider,sel)));context.getItems().add(cloud);}if(single&&p!=null){if(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))context.getItems().add(localizedItem("История версий","history",()->fileVersions(p)));if(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)){context.getItems().add(localizedItem("Git - коммиты и ветки","github",()->gitFolder(p)));if(!Files.exists(p.resolve(".git"),LinkOption.NOFOLLOW_LINKS))context.getItems().add(localizedItem("Git - клонировать сюда","github",()->gitClone(p)));}}context.show(fileView,x,y);if(context.getSkin()!=null)context.getSkin().getNode().setOpacity(1);}

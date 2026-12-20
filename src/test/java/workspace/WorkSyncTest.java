@@ -18,6 +18,34 @@ class WorkSyncTest {
     }
     Path device(String name)throws IOException{return Files.createDirectory(temp.resolve(name));}
     WorkSync sync(Path root,Remote remote)throws IOException{return new WorkSync(root,"same-account",remote);}
+    @Test void networkDoesNotHoldWorkspaceLockAndLocalEditWinsDuringDownload()throws Exception{
+        Object gate=new Object();
+        Path pc=device("first"),other=device("other"),target=other.resolve("a.txt");
+        Remote remote=new Remote(temp.resolve("cloud"));
+        ProfileRevisions.Storage checked=new ProfileRevisions.Storage(){
+            public List<FileProvider.Entry> entries()throws IOException{
+                assertFalse(Thread.holdsLock(gate));return remote.entries();
+            }
+            public void upload(Path file,String name)throws IOException{
+                assertFalse(Thread.holdsLock(gate));remote.upload(file,name);
+            }
+            public void download(FileProvider.Entry e,Path file)throws IOException{
+                assertFalse(Thread.holdsLock(gate));remote.download(e,file);
+                if(e.name().startsWith("b-"))Files.writeString(target,"local edit");
+            }
+        };
+        Files.writeString(pc.resolve("a.txt"),"remote");
+        var sender=new WorkSync(pc,"test",checked);
+        sender.sync(gate);
+        Path index;
+        try(var files=Files.walk(pc)){index=files.filter(f->f.endsWith("state.json")).findFirst().orElseThrow();}
+        var marker=Files.setLastModifiedTime(index,java.nio.file.attribute.FileTime.fromMillis(100000)).toFile().lastModified();
+        sender.sync(gate);
+        assertEquals(marker,index.toFile().lastModified());
+        var receiver=new WorkSync(other,"test",checked);
+        assertThrows(FileAlreadyExistsException.class,()->receiver.sync(gate));
+        assertEquals("local edit",Files.readString(target));
+    }
     @Test void twoDevicesAndDeduplication()throws Exception{
         Path pc=device("pc"),mac=device("mac");Remote remote=new Remote(temp.resolve("cloud"));Path first=pc.resolve("Учебная работа.pptx"),second=mac.resolve(first.getFileName());
         Files.writeString(first,"one");assertEquals(1,sync(pc,remote).sync().uploaded());assertEquals(2,remote.uploads);

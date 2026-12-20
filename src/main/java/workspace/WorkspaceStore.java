@@ -70,19 +70,30 @@ final class WorkspaceStore {
     }
     synchronized List<Path> boundPaths(String taskId){List<Path> result=new ArrayList<>();for(String k:index.stringPropertyNames())if(k.startsWith("bindingId.")&&taskId.equals(index.getProperty(k))){String value=index.getProperty("binding."+k.substring(10));if(value!=null){Path path=root.resolve(value).normalize();if(path.startsWith(root)&&!path.startsWith(root.resolve(".journal")))result.add(path);}}return List.copyOf(result);}
     synchronized void bind(Path path,Homework task) throws IOException {
+        indexBinding(path,task);
+        save();
+    }
+    private void indexBinding(Path path,Homework task){
         String key=Disk.key(task.id()+"|"+root.relativize(path));
         index.setProperty("binding."+key,root.relativize(path).toString());
         index.setProperty("bindingId."+key,task.id());
         index.setProperty("bindingSubject."+key,task.subject());
-        save();
     }
-    synchronized void moved(Path from, Path to) throws IOException {
+    void moved(Path from, Path to) throws IOException {moved(from,to,null);}
+    void moved(Path from,Path to,Homework task)throws IOException {
+        synchronized(this){
+            updatePaths(from,to);
+            if(task!=null)indexBinding(to,task);
+            save();
+        }
+        if(Files.isRegularFile(root.resolve(".journal/versions/index.json"),LinkOption.NOFOLLOW_LINKS))new VersionStore(root).moved(from,to);
+    }
+    private void updatePaths(Path from,Path to){
         for(String k:index.stringPropertyNames()){
             if(!k.startsWith("attachment.")&&!k.startsWith("binding.")&&!k.startsWith("group.")&&!k.startsWith("pin.")&&!k.startsWith("recent.")&&!k.startsWith("tag."))continue;
             Path p=root.resolve(index.getProperty(k)).normalize();
             if(p.startsWith(from))index.setProperty(k,root.relativize(to.resolve(from.relativize(p))).toString());
-        } save();
-        if(Files.isRegularFile(root.resolve(".journal/versions/index.json"),LinkOption.NOFOLLOW_LINKS))new VersionStore(root).moved(from,to);
+        }
     }
     synchronized void removed(Path from) throws IOException {
         for(String k:index.stringPropertyNames()){
