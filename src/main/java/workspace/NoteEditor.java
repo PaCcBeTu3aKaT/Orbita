@@ -66,7 +66,10 @@ final class NoteEditor extends RichTextArea {
         clearUndoRedo();select(TextPos.ZERO);getModel().addListener(e->changed.run());
         addEventFilter(MouseEvent.MOUSE_PRESSED,e->{if(e.getButton()==MouseButton.PRIMARY)setInsertStyles(null);});
         addEventFilter(KeyEvent.KEY_PRESSED,e->{switch(e.getCode()){case LEFT,RIGHT,UP,DOWN,HOME,END,PAGE_UP,PAGE_DOWN,ESCAPE->setInsertStyles(null);default->{if(e.isShortcutDown()&&Set.of(KeyCode.Z,KeyCode.Y,KeyCode.A).contains(e.getCode()))setInsertStyles(null);}}});
-        addEventFilter(KeyEvent.KEY_PRESSED,e->{if(!isEditable())return;if(e.isShortcutDown()){if(e.isShiftDown()&&e.getCode()==KeyCode.V){pastePlain();e.consume();return;}switch(e.getCode()){case B->toggle(StyleAttributeMap.BOLD);case I->toggle(StyleAttributeMap.ITALIC);case U->toggle(StyleAttributeMap.UNDERLINE);case V->{if(Clipboard.getSystemClipboard().hasImage()){try{pasteImage();}catch(IOException ex){showImageError(ex);} }else return;}default->{return;}}e.consume();}else if(e.getCode()==KeyCode.ENTER&&!e.isShiftDown()&&continueList())e.consume();});
+        addEventFilter(KeyEvent.KEY_PRESSED,e->{if(!isEditable())return;if(e.isShortcutDown()){if(e.isShiftDown()&&e.getCode()==KeyCode.V){pastePlain();e.consume();return;}switch(e.getCode()){case B->toggle(StyleAttributeMap.BOLD);case I->toggle(StyleAttributeMap.ITALIC);case U->toggle(StyleAttributeMap.UNDERLINE);case V->{if(Clipboard.getSystemClipboard().hasImage()){try{pasteImage();}catch(IOException ex){showImageError(ex);} }else return;}default->{return;}}e.consume();}else if(!e.isShiftDown()&&!e.isAltDown()){
+            if(e.getCode()==KeyCode.ENTER&&continueList())e.consume();
+            else if(e.getCode()==KeyCode.BACK_SPACE&&removeMarker())e.consume();
+        }});
         // A single marker is displayed in line with its text, not a second gutter checkbox.
         // Only the marker itself toggles the item; clicking the first letter selects text normally.
         addEventFilter(MouseEvent.MOUSE_CLICKED,e->{
@@ -186,6 +189,11 @@ final class NoteEditor extends RichTextArea {
         }
         return getDocumentEnd();
     }
+    boolean selectedMatch(Match match){
+        var s=getSelection();
+        return s!=null&&s.getMin().isSameInsertionIndex(positionAt(match.start()))
+            &&s.getMax().isSameInsertionIndex(positionAt(match.end()));
+    }
     void selectMatch(Match match){select(positionAt(match.start()),positionAt(match.end()));}
     boolean codeActive(){return codeState()==FormatState.ON;}
     FormatState codeState(){return formatState(a->"Monospaced".equals(a.getFontFamily()));}
@@ -265,5 +273,11 @@ final class NoteEditor extends RichTextArea {
         }
         return out.toString();
     }
-    private boolean continueList(){var s=getSelection();if(s==null||!s.isCollapsed())return false;int p=s.getCaret().index();String line=getPlainText(p);Matcher m=LIST.matcher(line);if(!m.find()||s.getCaret().offset()!=line.length())return false;String prefix=m.group();if(line.length()==prefix.length()){replaceText(TextPos.ofLeading(p,0),getParagraphEnd(p),"");return true;}if(prefix.startsWith("☑"))prefix="☐ ";else if(Character.isDigit(prefix.charAt(0))){try{prefix=(Integer.parseInt(prefix.substring(0,prefix.indexOf('.')))+1)+". ";}catch(NumberFormatException ignored){prefix="1. ";}}TextPos end=insertText(s.getCaret(),"\n"+prefix,StyleAttributeMap.EMPTY);select(end);return true;}
+    private boolean removeMarker(){
+        var s=getSelection();if(s==null||!s.isCollapsed())return false;
+        int p=s.getCaret().index();Matcher m=LIST.matcher(getPlainText(p));
+        if(!m.find()||s.getCaret().offset()!=m.end())return false;
+        select(replaceText(TextPos.ofLeading(p,0),s.getCaret(),""));return true;
+    }
+    private boolean continueList(){var s=getSelection();if(s==null||!s.isCollapsed())return false;int p=s.getCaret().index();String line=getPlainText(p);Matcher m=LIST.matcher(line);if(!m.find()||s.getCaret().offset()<m.end())return false;String prefix=m.group();if(line.length()==prefix.length()){replaceText(TextPos.ofLeading(p,0),getParagraphEnd(p),"");return true;}if(prefix.startsWith("☑"))prefix="☐ ";else if(Character.isDigit(prefix.charAt(0))){try{prefix=(Math.incrementExact(Integer.parseInt(prefix.substring(0,prefix.indexOf('.')))))+". ";}catch(NumberFormatException|ArithmeticException ignored){prefix="1. ";}}TextPos end=insertText(s.getCaret(),"\n"+prefix,StyleAttributeMap.EMPTY);select(end);return true;}
 }

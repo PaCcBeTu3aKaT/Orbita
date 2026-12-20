@@ -162,7 +162,19 @@ final class AcademicView {
         Consumer<List<AcademicStore.Note>> applyItems=items->{String keep=noteId;populating.set(true);try{list.getItems().setAll(items);if(keep!=null){list.getItems().stream().filter(n->n.id().equals(keep)).findFirst().ifPresent(n->list.getSelectionModel().clearAndSelect(list.getItems().indexOf(n)));}}finally{populating.set(false);}};
         Runnable populate=()->{searchGeneration.incrementAndGet();try{applyItems.accept(noteResults(store,root,search.getText(),noteCategory,sorting.getValue()));}catch(Exception ex){error.accept(ex);}};
         sorting.setOnAction(e->{notePrefs().put("sort",sorting.getValue());populate.run();});
-        Runnable add=()->{flush();try{var n=new AcademicStore.Note(UUID.randomUUID().toString(),"Новая заметка","","","","file-text",noteCategory.equals("Закреплённые"),Instant.now().toString());if(noteCategory.startsWith(FOLDER))n=n.details(noteCategory.substring(FOLDER.length()),List.of(),"","","");if(noteCategory.startsWith("subject:"))n=n.edit(n.title(),n.body(),noteCategory.substring(8),"",n.icon(),n.pinned());if(noteCategory.equals("Корзина")){noteCategory="Все заметки";tree.getSelectionModel().select(treeRoot.getChildren().getFirst());}store.put(n);populate.run();list.getSelectionModel().select(n);}catch(Exception ex){error.accept(ex);}};
+        var searchDelay=new javafx.animation.PauseTransition(javafx.util.Duration.millis(170));
+        Runnable add=()->{flush();try{var n=new AcademicStore.Note(UUID.randomUUID().toString(),"Новая заметка","","","","file-text",noteCategory.equals("Закреплённые"),Instant.now().toString());if(noteCategory.startsWith(FOLDER))n=n.details(noteCategory.substring(FOLDER.length()),List.of(),"","","");if(noteCategory.startsWith("subject:"))n=n.edit(n.title(),n.body(),noteCategory.substring(8),"",n.icon(),n.pinned());if(noteCategory.equals("Корзина")){noteCategory="Все заметки";tree.getSelectionModel().select(treeRoot.getChildren().getFirst());}store.put(n);
+            search.clear();searchDelay.stop();populate.run();
+            int index=list.getItems().indexOf(n);
+            if(index>=0){
+                list.getSelectionModel().clearAndSelect(index);
+                if(list.isVisible())list.scrollTo(index);
+                else if(notes.lookup("#note-tiles") instanceof ItemTiles<?> tiles)tiles.revealSelection();
+                if(n.id().equals(noteId)&&noteText!=null){
+                    motion.enter(editor,160,0,6);
+                    noteTitle.requestFocus();noteTitle.selectAll();
+                }
+            }}catch(Exception ex){error.accept(ex);}};
         Runnable folderAdd=()->createNoteFolder(noteCategory.startsWith(FOLDER)?noteCategory.substring(FOLDER.length()):"");
         Runnable delete=()->{var picked=List.copyOf(list.getSelectionModel().getSelectedItems());if(picked.isEmpty()||!confirm("Удалить заметки: "+picked.size()+"?"))return;try{flush();if(noteCategory.equals("Корзина"))new NoteVersions(root).purge(picked.stream().map(AcademicStore.Note::id).collect(java.util.stream.Collectors.toSet()),store.notes());else for(var n:picked)store.deleteNote(n.id());noteId=null;noteText=null;populate.run();editor.getChildren().setAll(localizedLabel("Выберите заметку","muted"));}catch(Exception ex){error.accept(ex);}};
         Runnable emptyTrash=()->{try{var versions=new NoteVersions(root);Set<String> ids=new HashSet<>();versions.trash(store.notes()).forEach(v->ids.add(v.note().id()));if(!ids.isEmpty()&&confirm("Окончательно удалить все заметки из корзины?")){versions.purge(ids,store.notes());populate.run();editor.getChildren().setAll(localizedLabel("Корзина пуста","muted"));}}catch(Exception ex){error.accept(ex);}};
@@ -182,9 +194,9 @@ final class AcademicView {
         });
         tree.setOnContextMenuRequested(e->{ContextMenu m=popup();m.getItems().add(mi("Создать папку",()->createNoteFolder("")));m.show(tree,e.getScreenX(),e.getScreenY());e.consume();});
         list.getSelectionModel().selectedItemProperty().addListener((o,a,n)->{if(n==null||populating.get())return;try{flush();}catch(RuntimeException ex){error.accept(ex);String keep=noteId;javafx.application.Platform.runLater(()->{populating.set(true);try{list.getItems().stream().filter(x->x.id().equals(keep)).findFirst().ifPresent(x->list.getSelectionModel().select(x));}finally{populating.set(false);}});return;}if(noteCategory.equals("Корзина")){noteId=null;noteText=null;TextArea body=new TextArea(n.body());body.setEditable(false);SelectableText.install(body);body.setWrapText(true);VBox.setVgrow(body,Priority.ALWAYS);editor.getChildren().setAll(new Label(n.title()),body,localizedB("Восстановить",()->{moveNotes(List.of(n),"Все заметки",false);refreshNotes();}));}else if(!Objects.equals(noteId,n.id())||noteText==null){editNote(findNote(n.id()),editor);saveNoteLayout();}});
-        Button create=localizedB("Создать",add),del=localizedB("Удалить",delete),folder=localizedB("Папка",folderAdd),empty=localizedB("Очистить корзину",emptyTrash);Button restore=noteAction(localizedB("Восстановить выбранные",()->{moveNotes(List.copyOf(list.getSelectionModel().getSelectedItems()),"Все заметки",false);refreshNotes();}),"undo-2"),permanent=noteAction(localizedB("Удалить окончательно",delete),"trash-2");restore.disableProperty().bind(javafx.beans.binding.Bindings.isEmpty(list.getSelectionModel().getSelectedItems()));permanent.disableProperty().bind(restore.disableProperty());HBox actions=row(noteAction(create,"plus"),noteAction(del,"trash-2"),noteAction(folder,"folder"));actions.setMinWidth(0);noteAction(empty,"trash-2");
+        Button create=localizedB("Создать",add),del=localizedB("Удалить",delete),folder=localizedB("Папка",folderAdd),empty=localizedB("Очистить корзину",emptyTrash);Button restore=noteAction(localizedB("Восстановить выбранные",()->{moveNotes(List.copyOf(list.getSelectionModel().getSelectedItems()),"Все заметки",false);refreshNotes();}),"undo-2"),permanent=noteAction(localizedB("Удалить окончательно",delete),"trash-2");restore.disableProperty().bind(javafx.beans.binding.Bindings.isEmpty(list.getSelectionModel().getSelectedItems()));permanent.disableProperty().bind(restore.disableProperty());create.setId("note-create");HBox actions=row(noteAction(create,"plus"),noteAction(del,"trash-2"),noteAction(folder,"folder"));actions.setMinWidth(0);noteAction(empty,"trash-2");
         tree.getSelectionModel().selectedItemProperty().addListener((o,a,b)->{if(b==null)return;try{flush();}catch(RuntimeException ex){error.accept(ex);if(a!=null)javafx.application.Platform.runLater(()->tree.getSelectionModel().select(a));return;}noteCategory=b.getValue();notePrefs().put("category",noteCategory);noteId=null;noteText=null;list.getSelectionModel().clearSelection();editor.getChildren().setAll(localizedLabel(noteCategory.equals("Корзина")?"Корзина":"Выберите заметку или создайте новую","muted"));actions.getChildren().setAll(noteCategory.equals("Корзина")?List.of(restore,permanent,empty):List.of(create,del,folder));populate.run();});
-        var searchDelay=new javafx.animation.PauseTransition(javafx.util.Duration.millis(170));searchDelay.setOnFinished(e->{if(search.getScene()==null)return;try{flush();}catch(RuntimeException ex){error.accept(ex);return;}var active=store;var profile=root;String query=search.getText(),category=noteCategory,order=sorting.getValue();long generation=searchGeneration.incrementAndGet();Thread.ofVirtual().start(()->{try{var found=noteResults(active,profile,query,category,order);javafx.application.Platform.runLater(()->{if(search.getScene()==null||store!=active||noteList!=list||generation!=searchGeneration.get()||!Objects.equals(query,search.getText())||!Objects.equals(category,noteCategory))return;String previousId=noteId;try{if(previousId!=null&&found.stream().noneMatch(n->n.id().equals(previousId)))flush();applyItems.accept(found);if(previousId!=null&&found.stream().noneMatch(n->n.id().equals(previousId))){noteId=null;noteText=null;editor.getChildren().setAll(localizedLabel("Выберите заметку","muted"));}}catch(RuntimeException ex){error.accept(ex);}});}catch(Exception ex){javafx.application.Platform.runLater(()->{if(store==active&&noteList==list&&generation==searchGeneration.get()&&search.getScene()!=null)error.accept(ex);});}});});search.textProperty().addListener((o,a,b)->{searchGeneration.incrementAndGet();searchDelay.playFromStart();});search.sceneProperty().addListener((o,a,b)->{if(b==null){searchGeneration.incrementAndGet();searchDelay.stop();}});ItemTiles<AcademicStore.Note> tileView=new ItemTiles<>(list.getItems(),list.getSelectionModel(),154,106,n->{var actual=store.notes().stream().filter(x->x.id().equals(n.id())).findFirst().orElse(n);Label title=new Label(actual.title());title.setId("note-cell-title");title.setStyle("-fx-font-weight:bold;");title.setMaxWidth(125);title.setTextOverrun(OverrunStyle.ELLIPSIS);Label excerpt=new Label(actual.body().strip().replaceAll("\\s+"," "));excerpt.setId("note-cell-excerpt");excerpt.setMaxWidth(125);excerpt.setTextOverrun(OverrunStyle.ELLIPSIS);excerpt.getStyleClass().add("muted");Label date=new Label(actual.updated().substring(0,Math.min(10,actual.updated().length())));date.setId("note-cell-date");date.getStyleClass().add("muted");VBox b=new VBox(5,row(icon(actual.icon()),title),excerpt,date);b.setMouseTransparent(true);return b;},noteMenu,n->{},(tile,n)->tile.setOnDragDetected(e->{int i=list.getItems().indexOf(n);if(i<0)return;if(!list.getSelectionModel().isSelected(i))list.getSelectionModel().clearAndSelect(i);Dragboard db=tile.startDragAndDrop(e.isControlDown()?TransferMode.COPY:TransferMode.MOVE);ClipboardContent data=new ClipboardContent();data.put(NOTE_DRAG,String.join("\n",list.getSelectionModel().getSelectedItems().stream().map(AcademicStore.Note::id).toList()));db.setContent(data);e.consume();}));tileView.setId("note-tiles");Runnable emptyState=()->{String text=UiLanguage.text(!search.getText().isBlank()?"Совпадений нет":noteCategory.equals("Корзина")?"Корзина пуста":noteCategory.equals("Все заметки")?"Нет заметок":"Нет заметок в этой категории");emptyNotes.setText(text);tileView.emptyText(text);};search.textProperty().addListener((o,a,b)->emptyState.run());tree.getSelectionModel().selectedItemProperty().addListener((o,a,b)->emptyState.run());emptyState.run();StackPane views=new StackPane(list,tileView);views.setMinHeight(0);var modePrefs=notePrefs();ViewModeSwitch layout=new ViewModeSwitch(modePrefs.getBoolean("notes.tiles",false),()->modePrefs.getBoolean("motion",true),tiles->{modePrefs.putBoolean("notes.tiles",tiles);list.setVisible(!tiles);list.setManaged(!tiles);tileView.active(tiles);});layout.setId("note-view-mode");FlowPane controls=new FlowPane(6,6,actions,layout);controls.setAlignment(Pos.CENTER_LEFT);if(modePrefs.getBoolean("notes.tiles",false)){list.setVisible(false);list.setManaged(false);tileView.active(true);}VBox left=new VBox(8,controls,search,sorting,views);left.getStyleClass().add("notes-middle");VBox.setVgrow(views,Priority.ALWAYS);ResponsiveNotes responsive=new ResponsiveNotes(tree,left,editor,noteDividers,controls,list);noteLayout=responsive;VBox.setVgrow(responsive,Priority.ALWAYS);notes.getChildren().add(responsive);
+        searchDelay.setOnFinished(e->{if(search.getScene()==null)return;try{flush();}catch(RuntimeException ex){error.accept(ex);return;}var active=store;var profile=root;String query=search.getText(),category=noteCategory,order=sorting.getValue();long generation=searchGeneration.incrementAndGet();Thread.ofVirtual().start(()->{try{var found=noteResults(active,profile,query,category,order);javafx.application.Platform.runLater(()->{if(search.getScene()==null||store!=active||noteList!=list||generation!=searchGeneration.get()||!Objects.equals(query,search.getText())||!Objects.equals(category,noteCategory))return;String previousId=noteId;try{if(previousId!=null&&found.stream().noneMatch(n->n.id().equals(previousId)))flush();applyItems.accept(found);if(previousId!=null&&found.stream().noneMatch(n->n.id().equals(previousId))){noteId=null;noteText=null;editor.getChildren().setAll(localizedLabel("Выберите заметку","muted"));}}catch(RuntimeException ex){error.accept(ex);}});}catch(Exception ex){javafx.application.Platform.runLater(()->{if(store==active&&noteList==list&&generation==searchGeneration.get()&&search.getScene()!=null)error.accept(ex);});}});});search.textProperty().addListener((o,a,b)->{searchGeneration.incrementAndGet();searchDelay.playFromStart();});search.sceneProperty().addListener((o,a,b)->{if(b==null){searchGeneration.incrementAndGet();searchDelay.stop();}});ItemTiles<AcademicStore.Note> tileView=new ItemTiles<>(list.getItems(),list.getSelectionModel(),154,106,n->{var actual=store.notes().stream().filter(x->x.id().equals(n.id())).findFirst().orElse(n);Label title=new Label(actual.title());title.setId("note-cell-title");title.setStyle("-fx-font-weight:bold;");title.setMaxWidth(125);title.setTextOverrun(OverrunStyle.ELLIPSIS);Label excerpt=new Label(actual.body().strip().replaceAll("\\s+"," "));excerpt.setId("note-cell-excerpt");excerpt.setMaxWidth(125);excerpt.setTextOverrun(OverrunStyle.ELLIPSIS);excerpt.getStyleClass().add("muted");Label date=new Label(actual.updated().substring(0,Math.min(10,actual.updated().length())));date.setId("note-cell-date");date.getStyleClass().add("muted");VBox b=new VBox(5,row(icon(actual.icon()),title),excerpt,date);b.setMouseTransparent(true);return b;},noteMenu,n->{},(tile,n)->tile.setOnDragDetected(e->{int i=list.getItems().indexOf(n);if(i<0)return;if(!list.getSelectionModel().isSelected(i))list.getSelectionModel().clearAndSelect(i);Dragboard db=tile.startDragAndDrop(e.isControlDown()?TransferMode.COPY:TransferMode.MOVE);ClipboardContent data=new ClipboardContent();data.put(NOTE_DRAG,String.join("\n",list.getSelectionModel().getSelectedItems().stream().map(AcademicStore.Note::id).toList()));db.setContent(data);e.consume();}));tileView.setId("note-tiles");Runnable emptyState=()->{String text=UiLanguage.text(!search.getText().isBlank()?"Совпадений нет":noteCategory.equals("Корзина")?"Корзина пуста":noteCategory.equals("Все заметки")?"Нет заметок":"Нет заметок в этой категории");emptyNotes.setText(text);tileView.emptyText(text);};search.textProperty().addListener((o,a,b)->emptyState.run());tree.getSelectionModel().selectedItemProperty().addListener((o,a,b)->emptyState.run());emptyState.run();StackPane views=new StackPane(list,tileView);views.setMinHeight(0);var modePrefs=notePrefs();ViewModeSwitch layout=new ViewModeSwitch(modePrefs.getBoolean("notes.tiles",false),motion::enabled,tiles->{modePrefs.putBoolean("notes.tiles",tiles);list.setVisible(!tiles);list.setManaged(!tiles);tileView.active(tiles);});layout.setId("note-view-mode");FlowPane controls=new FlowPane(6,6,actions,layout);controls.setAlignment(Pos.CENTER_LEFT);if(modePrefs.getBoolean("notes.tiles",false)){list.setVisible(false);list.setManaged(false);tileView.active(true);}VBox left=new VBox(8,controls,search,sorting,views);left.getStyleClass().add("notes-middle");VBox.setVgrow(views,Priority.ALWAYS);ResponsiveNotes responsive=new ResponsiveNotes(tree,left,editor,noteDividers,controls,list);noteLayout=responsive;VBox.setVgrow(responsive,Priority.ALWAYS);notes.getChildren().add(responsive);
         TreeItem<String> target=treeRoot.getChildren().stream().filter(t->t.getValue().equals(noteCategory)).findFirst().orElse(noteCategory.startsWith(FOLDER)?paths.get(noteCategory.substring(FOLDER.length())):null);tree.getSelectionModel().select(target==null?treeRoot.getChildren().getFirst():target);if(previous!=null)list.getItems().stream().filter(n->n.id().equals(previous)).findFirst().ifPresent(n->list.getSelectionModel().select(n));if(priorSelection!=null&&noteText!=null&&Objects.equals(previous,noteId))noteText.select(priorSelection.getAnchor(),priorSelection.getCaret());
     }
     /** Pure filtering/sorting on immutable records; search requests run off FX and publish only their current generation. */
@@ -352,36 +364,89 @@ final class AcademicView {
         TextField query=new TextField();query.setId("note-find-query");UiLanguage.prompt(query,"Найти в заметке");query.setPrefColumnCount(18);
         Label count=new Label("0 / 0");count.setId("note-find-count");
         FlowPane panel=new FlowPane(6,6);panel.setAlignment(Pos.CENTER_LEFT);panel.setId("note-find-panel");panel.setVisible(false);panel.setManaged(false);
-        var selected=new int[]{-1};
-        Runnable refresh=()->{
-            var matches=target.matches(query.getText());
-            if(matches.isEmpty()){selected[0]=-1;count.setText("0 / 0");return;}
-            selected[0]=Math.clamp(selected[0],0,matches.size()-1);
-            target.selectMatch(matches.get(selected[0]));count.setText((selected[0]+1)+" / "+matches.size());
-        };
-        java.util.function.IntConsumer move=delta->{var matches=target.matches(query.getText());if(matches.isEmpty()){refresh.run();return;}
-            selected[0]=Math.floorMod(selected[0]+delta,matches.size());refresh.run();};
-        Button previous=localizedB("Назад",()->move.accept(-1)),next=localizedB("Далее",()->move.accept(1));
-        previous.setId("note-find-prev");next.setId("note-find-next");
-        Runnable close=()->{panel.setVisible(false);panel.setManaged(false);target.requestFocus();};
         TextField replacement=new TextField();replacement.setId("note-replace-value");UiLanguage.prompt(replacement,"Заменить на");replacement.setPrefColumnCount(12);
-        Button replace=localizedB("Заменить",()->{if(!target.matches(query.getText()).isEmpty()){target.replaceMatches(query.getText(),replacement.getText(),false,selected[0]);refresh.run();}});replace.setId("note-replace-one");
-        Button replaceAll=localizedB("Заменить все",()->{int n=target.matches(query.getText()).size();if(n>0&&confirm("Заменить совпадения: "+n+"?")){target.replaceMatches(query.getText(),replacement.getText(),true,0);refresh.run();}});replaceAll.setId("note-replace-all");
+        var hasResults=new javafx.beans.property.SimpleBooleanProperty(false);
+        class Search {
+            int index=-1;
+            boolean replacing;
+            final javafx.animation.PauseTransition delay=new javafx.animation.PauseTransition(javafx.util.Duration.millis(120));
+            void show(List<NoteEditor.Match> results,int next){
+                delay.stop();
+                hasResults.set(!results.isEmpty());
+                index=results.isEmpty()?-1:next;
+                if(index>=0)target.selectMatch(results.get(index));
+                count.setText((index+1)+" / "+results.size());
+            }
+            void move(int delta){
+                var results=target.matches(query.getText());
+                int next=results.isEmpty()?-1:index<0?(delta<0?results.size()-1:0):Math.floorMod(index+delta,results.size());
+                show(results,next);
+            }
+            void replace(boolean all){
+                String term=query.getText(),value=replacement.getText();
+                var results=target.matches(term);
+                if(results.isEmpty()||!target.isEditable())return;
+                if(!all&&(index<0||index>=results.size()||!target.selectedMatch(results.get(index)))){
+                    show(results,index>=0&&index<results.size()?index:0);return;
+                }
+                if(all&&!confirm("Заменить совпадения: "+results.size()+"?"))return;
+                replacing=true;
+                try{target.replaceMatches(term,value,all,index);}finally{replacing=false;}
+                var remaining=target.matches(term);
+                int next=0;
+                if(!all){
+                    int after=results.get(index).start()+value.length();
+                    while(next<remaining.size()&&remaining.get(next).start()<after)next++;
+                    if(next==remaining.size())next=0;
+                }
+                show(remaining,next);
+            }
+            void close(){
+                delay.stop();motion.reset(panel);panel.setVisible(false);panel.setManaged(false);target.requestFocus();
+            }
+        }
+        Search state=new Search();
+        Button previous=localizedB("Назад",()->state.move(-1)),next=localizedB("Далее",()->state.move(1));
+        previous.setId("note-find-prev");next.setId("note-find-next");
+        Button replace=localizedB("Заменить",()->state.replace(false));replace.setId("note-replace-one");
+        Button replaceAll=localizedB("Заменить все",()->state.replace(true));replaceAll.setId("note-replace-all");
+        previous.disableProperty().bind(hasResults.not());
+        next.disableProperty().bind(hasResults.not());
+        replace.disableProperty().bind(hasResults.not().or(target.editableProperty().not()));
+        replaceAll.disableProperty().bind(replace.disableProperty());
         FlowPane replacementRow=new FlowPane(6,6,replacement,replace,replaceAll);replacementRow.setVisible(false);replacementRow.setManaged(false);
-        Button toggleReplace=localizedB("Замена",()->{boolean show=!replacementRow.isVisible();replacementRow.setVisible(show);replacementRow.setManaged(show);if(show)replacement.requestFocus();});
-        panel.getChildren().setAll(query,count,previous,next,toggleReplace,localizedB("Закрыть",close),replacementRow);
-        query.textProperty().addListener((o,a,b)->{selected[0]=0;refresh.run();});
-        query.setOnAction(e->move.accept(1));
-        query.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED,e->{if(e.getCode()==javafx.scene.input.KeyCode.ESCAPE){close.run();e.consume();}});
-        target.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED,e->{
-            if(e.isShortcutDown()&&(e.getCode()==javafx.scene.input.KeyCode.F||e.getCode()==javafx.scene.input.KeyCode.H)){
-                panel.setVisible(true);panel.setManaged(true);if(e.getCode()==javafx.scene.input.KeyCode.H){replacementRow.setVisible(true);replacementRow.setManaged(true);}query.requestFocus();query.selectAll();e.consume();
-            }else if(panel.isVisible()&&e.getCode()==javafx.scene.input.KeyCode.ESCAPE){close.run();e.consume();}
+        Consumer<Boolean> expand=show->{
+            replacementRow.setManaged(show);replacementRow.setVisible(show);
+            if(show){motion.enter(replacementRow,145,0,-4);replacement.requestFocus();}
+            else motion.reset(replacementRow);
+        };
+        Button toggleReplace=localizedB("Замена",()->expand.accept(!replacementRow.isVisible()));
+        panel.getChildren().setAll(query,count,previous,next,toggleReplace,localizedB("Закрыть",state::close),replacementRow);
+        query.textProperty().addListener((o,a,b)->state.show(target.matches(b),0));
+        query.setOnAction(e->state.move(1));
+        replacement.setOnAction(e->state.replace(false));
+        javafx.event.EventHandler<KeyEvent> shortcuts=e->{
+            if(e.isShortcutDown()&&!e.isShiftDown()&&(e.getCode()==KeyCode.F||e.getCode()==KeyCode.H)){
+                if(!panel.isVisible()){
+                    panel.setManaged(true);panel.setVisible(true);motion.enter(panel,155,0,-5);
+                    state.show(target.matches(query.getText()),0);
+                }
+                if(e.getCode()==KeyCode.H&&!replacementRow.isVisible())expand.accept(true);
+                query.requestFocus();query.selectAll();e.consume();
+            }else if(panel.isVisible()&&e.getCode()==KeyCode.ESCAPE){state.close();e.consume();}
+            else if(panel.isVisible()&&(e.getCode()==KeyCode.F3||e.getTarget()==query&&e.isShiftDown()&&e.getCode()==KeyCode.ENTER)){
+                state.move(e.isShiftDown()?-1:1);e.consume();
+            }
+        };
+        panel.addEventFilter(KeyEvent.KEY_PRESSED,shortcuts);
+        target.addEventFilter(KeyEvent.KEY_PRESSED,shortcuts);
+        state.delay.setOnFinished(e->{
+            if(panel.isVisible()&&state.index<0)state.show(target.matches(query.getText()),-1);
         });
-        target.getModel().addListener(e->{if(panel.isVisible())javafx.application.Platform.runLater(()->{
-            // The search count is refreshed without moving the caret during editing.
-            var matches=target.matches(query.getText());selected[0]=-1;count.setText("0 / "+matches.size());
-        });});
+        target.getModel().addListener(e->{
+            if(panel.isVisible()&&!state.replacing){state.index=-1;state.delay.playFromStart();}
+        });
+        panel.sceneProperty().addListener((o,a,b)->{if(b==null)state.delay.stop();});
         return panel;
     }
     private void showNoteRecovery(AcademicStore.Note original,VBox editor,Exception cause){

@@ -3,6 +3,10 @@ package workspace;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.scene.Node;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import jfx.incubator.scene.control.richtext.TextPos;
+import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -273,5 +277,88 @@ class UiAnimationRegressionTest {
             waitForListing(cloud);
             fx(()->{assertEquals("",((TextField)field(cloud,"search")).getText());return null;});
         } finally {fx(()->{cloud.close();cloud.getScene().getWindow().hide();motion.close();return null;});}
+    }
+    private static void press(Node n,KeyCode code,boolean shift,boolean shortcut){
+        n.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED,"","",code,shift,shortcut,false,false));
+    }
+    @Test void splitChecklistAndRemoveWholePrefix() throws Exception {
+        fx(()->{
+            NoteEditor editor=new NoteEditor("☑ firstsecond","",()->{});
+            Stage stage=display(new VBox(editor));
+            try {
+                editor.select(TextPos.ofLeading(0,7),editor.getDocumentEnd());
+                editor.toggle(StyleAttributeMap.BOLD);editor.toggle(StyleAttributeMap.ITALIC);
+                editor.select(TextPos.ofLeading(0,7));
+                press(editor,KeyCode.ENTER,false,false);
+                assertEquals("☑ first\n☐ second",editor.getText());
+                assertEquals(2,editor.getCaretPosition().offset());
+                press(editor,KeyCode.BACK_SPACE,false,false);
+                assertEquals("☑ first\nsecond",editor.getText());
+                editor.undo();assertEquals("☑ first\n☐ second",editor.getText());
+                editor.select(TextPos.ofLeading(1,2),editor.getDocumentEnd());
+                assertEquals(NoteEditor.FormatState.ON,editor.formatState(StyleAttributeMap.BOLD));
+                editor.toggle(StyleAttributeMap.BOLD);
+                assertEquals(NoteEditor.FormatState.OFF,editor.formatState(StyleAttributeMap.BOLD));
+                assertEquals(NoteEditor.FormatState.ON,editor.formatState(StyleAttributeMap.ITALIC));
+                var copy=new NoteEditor(editor.getText(),editor.rich(),()->{});
+                assertEquals(editor.getText(),copy.getText());
+            } finally {stage.close();}
+            return null;
+        });
+    }
+    @Test void createNoteWhileFiltering() throws Exception {
+        fx(()->{
+            MotionEngine motion=new MotionEngine();motion.configure(false,1);AcademicView view=academic(motion);
+            view.attach(temp,List.of(),true);Stage stage=display((Region)view.notes());
+            try {
+                TextField search=(TextField)view.notes().lookup("#notes-search");
+                search.setText("non-matching filter");((Button)view.notes().lookup("#note-create")).fire();
+                assertEquals("",search.getText());
+                assertEquals(1,((ListView<?>)view.notes().lookup("#notes-list")).getItems().size());
+                TextField title=(TextField)view.notes().lookup("#note-title");
+                assertNotNull(title);assertEquals("Новая заметка",title.getSelectedText());
+                assertNotNull(view.notes().lookup("#note-text"));
+            } finally {view.close();motion.close();stage.close();}
+            return null;
+        });
+    }
+    @Test void replaceKeepsNextResultAndEscapeClosesFromReplacement() throws Exception {
+        MotionEngine motion=new MotionEngine();motion.configure(false,1);
+        AcademicView view=fx(()->academic(motion));
+        Stage stage=fx(()->{
+            var editor=new NoteEditor("cat cat cat","",()->{});
+            var factory=AcademicView.class.getDeclaredMethod("noteSearchPanel",NoteEditor.class);factory.setAccessible(true);
+            var panel=(Node)factory.invoke(view,editor);
+            return display(new VBox(panel,editor));
+        });
+        try {
+            fx(()->{
+                Scene scene=stage.getScene();NoteEditor editor=(NoteEditor)scene.lookup("#note-text");
+                press(editor,KeyCode.H,false,true);
+                TextField query=(TextField)scene.lookup("#note-find-query");query.setText("cat");
+                press(query,KeyCode.ENTER,true,false);
+                assertEquals("3 / 3",((Label)scene.lookup("#note-find-count")).getText());
+                press(query,KeyCode.F3,true,false);
+                ((TextField)scene.lookup("#note-replace-value")).setText("dog");
+                ((Button)scene.lookup("#note-replace-one")).fire();
+                assertEquals("cat dog cat",editor.getText());return null;
+            });
+            fx(()->{
+                Scene scene=stage.getScene();
+                assertEquals("2 / 2",((Label)scene.lookup("#note-find-count")).getText());
+                ((Button)scene.lookup("#note-replace-one")).fire();
+                assertEquals("cat dog dog",((NoteEditor)scene.lookup("#note-text")).getText());
+                NoteEditor editor=(NoteEditor)scene.lookup("#note-text");
+                editor.appendText(" cat");
+                Button replace=(Button)scene.lookup("#note-replace-one");
+                replace.fire();
+                assertEquals("cat dog dog cat",editor.getText(),"stale match must not be overwritten");
+                assertTrue(editor.selectedMatch(editor.matches("cat").getFirst()));
+                ((TextField)scene.lookup("#note-find-query")).setText("absent");
+                assertTrue(replace.isDisabled());assertTrue(scene.lookup("#note-find-next").isDisabled());
+                press(scene.lookup("#note-replace-value"),KeyCode.ESCAPE,false,false);
+                assertFalse(scene.lookup("#note-find-panel").isManaged());return null;
+            });
+        } finally {fx(()->{view.close();motion.close();stage.close();return null;});}
     }
 }

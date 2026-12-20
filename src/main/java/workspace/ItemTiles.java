@@ -44,6 +44,18 @@ final class ItemTiles<T> extends VBox {
         });
         setVisible(false);setManaged(false);
     }
+    void revealSelection(){
+        int selected=selection.getSelectedIndex();
+        if(!active||selected<0)return;
+        if(page!=selected/PAGE_SIZE){page=selected/PAGE_SIZE;rebuild();}
+        javafx.application.Platform.runLater(()->{
+            Node cell=cells.get(selected);
+            if(!active||cell==null||selection.getSelectedIndex()!=selected||getScene()==null)return;
+            applyCss();layout();
+            double extent=tiles.getHeight()-scroll.getViewportBounds().getHeight();
+            if(extent>0)scroll.setVvalue(Math.clamp(cell.getBoundsInParent().getMinY()/extent,0,1));
+        });
+    }
     void focusSelection(){
         Node target=cells.get(selection.getSelectedIndex());
         if(target==null)target=cells.get(page*PAGE_SIZE);
