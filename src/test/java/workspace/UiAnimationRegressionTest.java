@@ -21,6 +21,89 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class UiAnimationRegressionTest {
     private static final Theme THEME=new Theme(1,"Test","#181818","#252525","#333333","#eeeeee","#aaaaaa","#888888",8,14);
+    @Test void responsiveFileColumnsShareAvailableSpace() throws Exception {
+        fx(()->{
+            ListView<String> list=new ListView<>();
+            HBox header=FileBrowserUi.header();
+            var root=new VBox(header,list);
+            for(int i=0;i<4;i++){
+                var title=new Button();header.getChildren().add(title);
+                FileBrowserUi.column(title,i,list,root,()->THEME);
+            }
+            for(var density:UiDensity.values()){
+                density.apply(root);
+                for(int width:new int[]{280,480,620,960}){
+                    list.resize(width,300);
+                    double sum=header.getChildren().stream().mapToDouble(n->((Region)n).getPrefWidth()).sum();
+                    assertEquals(width-Math.ceil(density.controlHeight(THEME.fontSize())*1.35),sum,.01);
+                    assertTrue(header.getChildren().getFirst().isManaged());
+                    if(width==280)assertFalse(header.getChildren().getLast().isManaged());
+                    if(width==960)assertTrue(header.getChildren().stream().allMatch(Node::isManaged));
+                }
+            }
+            return null;
+        });
+    }
+    @Test void computerNavigationAndDriveDiscovery() throws Exception {
+        OrbitaFiles picker=fx(()->{
+            var p=new OrbitaFiles();
+            var build=OrbitaFiles.class.getDeclaredMethod("build",Path.class,Path.class);
+            build.setAccessible(true);build.invoke(p,temp,temp);
+            Dialog<?> d=(Dialog<?>)field(p,"dialog");d.show();
+            var pane=d.getDialogPane();pane.applyCss();pane.layout();
+            MenuButton arrow=(MenuButton)pane.lookup(".breadcrumb-arrow");
+            arrow.show();assertTrue(arrow.isShowing());arrow.hide();
+            ((Button)pane.lookup("#picker-computer")).fire();
+            assertTrue(pane.lookup("#picker-devices").isVisible());
+            assertTrue(pane.lookupButton((ButtonType)field(p,"accept")).isDisabled());
+            return p;
+        });
+        try {
+            long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+            while(fx(()->((VBox)field(picker,"computer")).getChildren().isEmpty())&&System.nanoTime()<end)Thread.sleep(20);
+            fx(()->{
+                VBox pc=(VBox)field(picker,"computer");
+                assertTrue(pc.getChildren().stream().anyMatch(n->n instanceof Button b&&b.getAccessibleText().startsWith(temp.getRoot().toString())));
+                ((Button)field(picker,"previous")).fire();
+                assertEquals(temp.toString(),((TextField)field(picker,"address")).getText());
+                assertFalse(((ScrollPane)field(picker,"devices")).isVisible());return null;
+            });
+        } finally {fx(()->{((Dialog<?>)field(picker,"dialog")).close();return null;});}
+    }
+    private static Object fill(Region r){
+        return r.getBackground()==null||r.getBackground().getFills().isEmpty()?javafx.scene.paint.Color.TRANSPARENT:r.getBackground().getFills().getFirst().getFill();
+    }
+    @Test void fileStatesAndHomeworkAcrossDensities() throws Exception {
+        fx(()->{
+            var rows=new ListView<String>();rows.getItems().addAll("a","b");FileBrowserUi.list(rows);rows.getStyleClass().add("zebra-list");
+            var files=new ListView<String>();files.getStyleClass().addAll("submission-drop","zebra-list");files.getItems().add("a.txt");
+            var answer=new TextArea();answer.getStyleClass().add("submission-response");
+            var arrow=new MenuButton();
+            var root=new VBox(FileBrowserUi.segment(new Button("Корень"),arrow,()->THEME,new MotionEngine()),rows,files,answer);
+            root.getStyleClass().add("dialog-pane");
+            Stage stage=display(root);
+            try {
+                for(Theme t:List.of(Theme.LIGHT,Theme.GRAPHITE,THEME))for(var density:UiDensity.values()){
+                    root.setStyle(t.css());density.apply(root);root.getStylesheets().setAll(t.radiusStylesheet());root.applyCss();root.layout();
+                    var hover=javafx.css.PseudoClass.getPseudoClass("hover");
+                    var cells=rows.lookupAll(".list-cell").stream().filter(n->n instanceof ListCell<?> c&&!c.isEmpty()).map(Region.class::cast).toList();
+                    assertEquals(2,cells.size());
+                    cells.forEach(c->c.pseudoClassStateChanged(hover,false));root.applyCss();
+                    var old=cells.stream().map(UiAnimationRegressionTest::fill).toList();
+                    cells.forEach(c->c.pseudoClassStateChanged(hover,true));root.applyCss();
+                    assertEquals(fill(cells.getFirst()),fill(cells.getLast()));
+                    assertFalse(old.contains(fill(cells.getFirst())));
+                    Region empty=(Region)files.lookupAll(".list-cell").stream().filter(n->n instanceof ListCell<?> c&&c.isEmpty()).findFirst().orElseThrow();
+                    assertEquals(javafx.scene.paint.Color.TRANSPARENT,fill(empty));
+                    assertEquals(javafx.scene.paint.Color.TRANSPARENT,fill((Region)answer.lookup(".content")));
+                    assertEquals(t.radius(),answer.getBackground().getFills().getFirst().getRadii().getTopLeftHorizontalRadius(),.01);
+                    Node icon=arrow.lookup(".morph-arrow");
+                    assertEquals(arrow.localToScene(arrow.getLayoutBounds()).getCenterX(),icon.localToScene(icon.getLayoutBounds()).getCenterX(),1);
+                }
+            } finally {stage.hide();}
+            return null;
+        });
+    }
     @TempDir Path temp;
 
     @BeforeAll static void startFx() throws Exception {
@@ -221,9 +304,9 @@ class UiAnimationRegressionTest {
                 assertEquals("Недавние",address.getText());assertTrue(((Button)field(picker,"up")).isDisabled());
                 assertEquals(2,list.getItems().size());list.getSelectionModel().select(0);
                 Object selected=list.getSelectionModel().getSelectedItem();
-                button(pane,"Имя ↑").fire();
+                ((Button)pane.lookup("#picker-column-0")).fire();
                 assertEquals(selected,list.getSelectionModel().getSelectedItem());assertEquals(1,list.getSelectionModel().getSelectedIndex());
-                ToggleButton grid=(ToggleButton)pane.lookupAll(".toggle-button").stream().filter(n->n instanceof ToggleButton t&&"Плитки".equals(t.getText())).findFirst().orElseThrow();
+                ToggleButton grid=(ToggleButton)pane.lookup("#mode-grid");
                 grid.fire();pane.applyCss();pane.layout();
                 Node cell=pane.lookup(".item-tile");assertNotNull(cell);
                 cell.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,"","",javafx.scene.input.KeyCode.A,false,true,false,false));

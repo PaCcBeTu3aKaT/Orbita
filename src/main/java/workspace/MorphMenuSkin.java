@@ -29,7 +29,11 @@ final class MorphMenuSkin extends SkinBase<MenuButton> {
     MorphMenuSkin(MenuButton menu,Supplier<Theme> theme,MotionEngine motion){
         super(menu);this.menu=menu;this.theme=theme;surface=new MorphSurface(menu,theme,motion,menu::hide);
         caption.textProperty().bind(menu.textProperty());caption.graphicProperty().bind(menu.graphicProperty());caption.contentDisplayProperty().bind(menu.contentDisplayProperty());caption.graphicTextGapProperty().bind(menu.graphicTextGapProperty());caption.setMinWidth(0);caption.setMaxWidth(Double.MAX_VALUE);caption.setTextOverrun(OverrunStyle.ELLIPSIS);caption.getStyleClass().add("morph-caption");HBox.setHgrow(caption,Priority.ALWAYS);
-        arrow.getStyleClass().add("morph-arrow");arrow.setMinSize(14,14);arrow.setPrefSize(14,14);arrow.setMaxSize(14,14);arrow.getChildren().add(Icons.icon("chevron-down",14));header.getChildren().addAll(caption,arrow);header.setAlignment(Pos.CENTER_LEFT);header.setMouseTransparent(true);getChildren().add(header);
+        arrow.getStyleClass().add("morph-arrow");arrow.setMinSize(14,14);arrow.setPrefSize(14,14);arrow.setMaxSize(14,14);arrow.getChildren().add(Icons.icon("chevron-down",14));header.getChildren().addAll(caption,arrow);header.setAlignment(Pos.CENTER_LEFT);
+        if(menu.getStyleClass().contains("breadcrumb-arrow")){
+            caption.setManaged(false);caption.setVisible(false);header.setSpacing(0);header.setAlignment(Pos.CENTER);
+        }
+        header.setMouseTransparent(true);getChildren().add(header);
         scroll.setFitToWidth(true);scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);scroll.getStyleClass().add("morph-menu-scroll");items.getStyleClass().add("morph-menu-items");items.setMinWidth(0);
         items.addEventFilter(KeyEvent.KEY_PRESSED,e->{
             var rows=enabledRows();if(rows.isEmpty())return;

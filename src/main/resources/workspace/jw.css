@@ -467,7 +467,7 @@
 .orbita-view-modes .view-mode-indicator {-fx-background-color:-jw-pressed;-fx-background-radius:6px;}
 .orbita-view-modes .toggle-button,.orbita-view-modes .toggle-button:selected,.orbita-view-modes .toggle-button:hover {-fx-background-color:transparent;}
 .review-star {-fx-background-color:transparent;-fx-font-size:28px;-fx-text-fill:-jw-muted;-fx-padding:2 8;}
-.submission-drop {-fx-background-color:-jw-surface;-fx-background-radius:6px;-fx-padding:8;}
+.submission-drop {-fx-background-color:-jw-surface;-fx-padding:8;}
 .notes-middle {-fx-padding:0 4 0 4;}
 /* Provider authentication is deliberately independent of the selected theme. */
 .button.provider-login, .button.provider-login:focused {-fx-background-color:white;-fx-text-fill:#202124;}
@@ -620,7 +620,7 @@
     -fx-highlight-fill: -jw-accent; -fx-highlight-text-fill: -jw-bg;
 }
 .submission-response, .submission-response .content, .submission-response .scroll-pane, .submission-response .viewport {
-    -fx-background-radius: 6; -fx-border-radius: 6; -fx-background-insets: 0;
+    -fx-background-insets: 0;
 }
 .submission-response .content { -fx-background-color: -jw-surface; -fx-padding:10; }
 .primary-account { -fx-padding:14; -fx-background-color:-jw-surface; -fx-background-radius:8; }
@@ -638,7 +638,31 @@
 #note-title:focused {-fx-background-color: -jw-pressed;}
 #note-properties:selected {-fx-background-color: -jw-pressed;}
 
-.breadcrumb-segment .breadcrumb-arrow { -fx-padding:0; -fx-min-width:24; -fx-pref-width:24; -fx-max-width:24; }
 .storage-selector,.density-spacious .storage-selector,.density-compact .storage-selector {
     -fx-padding: 3 8; -fx-min-height: 28; -fx-pref-height: 32;
 }
+
+/* Only actual attachments draw a row. The rounded outer control owns the fill. */
+.submission-drop.list-view .list-cell:empty,
+.dialog-pane .submission-response.text-area .content,
+.dialog-pane .submission-response.text-area > .scroll-pane,
+.dialog-pane .submission-response.text-area > .scroll-pane > .viewport {
+    -fx-background-color:transparent;
+}
+.dialog-pane .submission-response.text-area { -fx-background-color:-jw-surface; }
+.file-list.list-view .list-cell:filled:even:hover,
+.file-list.list-view .list-cell:filled:odd:hover { -fx-background-color:-jw-hover; }
+.file-list.list-view .list-cell:filled:selected:hover,
+.file-list.list-view .list-cell:filled:selected:even,
+.file-list.list-view .list-cell:filled:selected:odd { -fx-background-color:-jw-pressed; }
+.file-list-header { -fx-background-color:-jw-surface;  }
+.file-list-header .button.file-column-title,
+.file-list-header .button.file-column-title:focused {
+    -fx-background-color:transparent; -fx-padding:0 3; -fx-background-radius:0;
+}
+.file-list-header .button.file-column-title:hover { -fx-background-color:-jw-hover; }
+.file-list-header .button.file-column-title:focus-visible { -fx-text-fill:-jw-accent; }
+.breadcrumb-segment:hover {  }
+.breadcrumb-segment .menu-button.breadcrumb-arrow { -fx-padding:0; -fx-min-width:1.9em; -fx-pref-width:1.9em; -fx-max-width:1.9em; }
+.file-places .button { -fx-background-color:transparent; -fx-alignment:center-left; }
+.file-places .button:hover,.file-places .button:focused { -fx-background-color:-jw-hover; }

@@ -84,7 +84,7 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     }
     CloudExplorer(FileProvider provider,Window owner,BooleanSupplier active,Consumer<Throwable> errors,Supplier<List<FileProvider>> otherDrives){
         super(9);this.otherDrives=otherDrives;this.provider=provider;this.owner=owner;this.active=active;this.errors=errors;parent=provider.rootId();
-        setPadding(new javafx.geometry.Insets(0));setMinSize(0,0);entries.getStyleClass().add("file-list");entries.setId("cloud-files");
+        setPadding(new javafx.geometry.Insets(0));setMinSize(0,0);FileBrowserUi.list(entries);entries.setId("cloud-files");
         search.setPromptText("Поиск в папке");search.setMinWidth(80);search.textProperty().addListener((o,old,value)->render());
         entries.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         entries.setCellFactory(v->new ListCell<>(){
@@ -96,9 +96,9 @@ final class CloudExplorer extends VBox implements AutoCloseable {
                     }
                 });
                 if(empty||e==null){setGraphic(null);setTooltip(null);return;}
-                Label name=new Label(e.name());name.setMaxWidth(Double.MAX_VALUE);HBox.setHgrow(name,Priority.ALWAYS);
+
                 Label detail=new Label(metadata(e));detail.getStyleClass().add("muted");detail.setMinWidth(90);
-                HBox row=new HBox(10,fileIcon(e,20),name,detail);row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                HBox row=FileBrowserUi.row(fileIcon(e,20),e.name(),detail);
                 setGraphic(row);setTooltip(new Tooltip(e.name()));
             }
         });
