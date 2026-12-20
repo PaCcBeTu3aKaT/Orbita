@@ -821,18 +821,16 @@ public final class FxWorkspace extends Application {
                 if(result.isPresent()&&!publisher.isBlank()){
                     var key=ReleasePackages.publicKey(Path.of(publisher));
                     var packages=new ReleasePackages(packageRoot());
-                    String signer=ReleasePackages.fingerprint(key);
-                    verified=packages.list().stream().anyMatch(slot->"update".equals(slot.manifest().kind())
-                        &&slot.signer().equals(signer)&&slot.manifest().channel().equals(channel)
-                        &&slot.manifest().version().equals(result.get().version()));
+                    String expected=result.get().version();
+                    verified=packages.hasVerifiedUpdate(expected,key,WorkspaceBrand.BUILD,channel);
                     if(!verified){
-                    Path temp=Files.createTempDirectory("orbita-update-");
-                    try{
-                        Path bundle=client.asset(GitHubClient.Repo.parse(repoName),result.get().asset(),temp,temp);
-                        if(Thread.currentThread().isInterrupted())return;
-                        var slot=new ReleasePackages(packageRoot()).stage(bundle,key,WorkspaceBrand.BUILD,channel);
-                        verified="update".equals(slot.manifest().kind())&&result.get().version().equals(slot.manifest().version());
-                    }finally{PreviewProcess.removeTree(temp);}
+                        Path temp=Files.createTempDirectory("orbita-update-");
+                        try{
+                            Path bundle=client.asset(GitHubClient.Repo.parse(repoName),result.get().asset(),temp,temp);
+                            if(Thread.currentThread().isInterrupted())return;
+                            packages.stageUpdate(bundle,key,WorkspaceBrand.BUILD,channel,expected);
+                            verified=true;
+                        }finally{PreviewProcess.removeTree(temp);}
                     }
                 }
                 boolean ready=verified;

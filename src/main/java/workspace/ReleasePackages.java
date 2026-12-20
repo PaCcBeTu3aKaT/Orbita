@@ -17,7 +17,7 @@ final class ReleasePackages {
                     String minOrbita, String maxOrbita, String sha256, List<String> permissions,
                     List<String> dependencies, String description, String entrypoint) {}
     record Slot(Manifest manifest, String signer, Path path, long size) {
-        @Override public String toString(){return manifest.id()+" — "+manifest.version()+" ("+("plugin".equals(manifest.kind())?"Приложение":"Обновление подготовлено")+", "+DownloadCenter.format(size)+")";}
+        @Override public String toString(){return manifest.id()+" — "+manifest.version()+" ("+("plugin".equals(manifest.kind())?"Приложение":"Пакет обновления")+", "+DownloadCenter.format(size)+")";}
     }
     private static final Object STORE_LOCK=new Object();
     private final Path root;
@@ -110,15 +110,57 @@ final class ReleasePackages {
         }
         if(entries==0||total==0)throw new IOException("Пустой пакет");
     }
-    Slot stage(Path bundle,PublicKey key,String current,String channel)throws IOException,GeneralSecurityException{ synchronized(STORE_LOCK){
+    private static Manifest verifiedManifest(byte[] data,byte[] sig,PublicKey key,String current,String channel,String expected)
+            throws IOException,GeneralSecurityException {
+        Signature verifier=Signature.getInstance("Ed25519");
+        verifier.initVerify(key);
+        verifier.update(data);
+        if(!verifier.verify(sig))throw new SignatureException("Подпись пакета не подтверждена");
+        Manifest manifest=JSON.readValue(data,Manifest.class);
+        validate(manifest,current,channel);
+        if(expected!=null&&(!"update".equals(manifest.kind())||!expected.equals(manifest.version())))
+            throw new IOException("Пакет не соответствует выбранному обновлению "+expected);
+        return manifest;
+    }
+
+    boolean hasVerifiedUpdate(String expected,PublicKey key,String current,String channel)
+            throws IOException,GeneralSecurityException {
+        version(expected);
+        synchronized(STORE_LOCK){
+            checkRoot();
+            Path family=root.resolve("orbita"),slot=family.resolve(expected);
+            if(Files.notExists(family,LinkOption.NOFOLLOW_LINKS))return false;
+            if(!Files.isDirectory(family,LinkOption.NOFOLLOW_LINKS))throw new IOException("Недоступный каталог обновлений");
+            if(Files.notExists(slot,LinkOption.NOFOLLOW_LINKS))return false;
+            if(!Files.isDirectory(slot,LinkOption.NOFOLLOW_LINKS))throw new IOException("Недоступная версия обновления");
+            Manifest manifest=verifiedManifest(boundedFile(slot.resolve("manifest.json"),65536),
+                boundedFile(slot.resolve("manifest.sig"),128),key,current,channel,expected);
+            if(!Arrays.equals(key.getEncoded(),boundedFile(slot.resolve("publisher.der"),4096))
+                    ||!Arrays.equals(fingerprint(key).getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                        boundedFile(slot.resolve("signer"),64)))
+                throw new SignatureException("Изменился ключ издателя");
+            Path payload=slot.resolve("payload.zip");
+            if(!Files.isRegularFile(payload,LinkOption.NOFOLLOW_LINKS)||Files.size(payload)>LIMIT
+                    ||!Disk.hash(payload).equals(manifest.sha256()))
+                throw new IOException("Сохранённое обновление повреждено. Удалите пакет "+expected+" и повторите проверку.");
+            return true;
+        }
+    }
+
+    Slot stageUpdate(Path bundle,PublicKey key,String current,String channel,String expected)throws IOException,GeneralSecurityException{
+        version(expected);
+        return stage(bundle,key,current,channel,expected);
+    }
+    Slot stage(Path bundle,PublicKey key,String current,String channel)throws IOException,GeneralSecurityException{
+        return stage(bundle,key,current,channel,null);
+    }
+    private Slot stage(Path bundle,PublicKey key,String current,String channel,String expected)throws IOException,GeneralSecurityException{ synchronized(STORE_LOCK){
         checkRoot();if(!Files.isRegularFile(bundle,LinkOption.NOFOLLOW_LINKS)||Files.size(bundle)>LIMIT)throw new IOException("Недопустимый размер пакета");
         Path temp=Files.createTempDirectory(root,".incoming-");
         try(ZipFile zip=new ZipFile(bundle.toFile())){
             if(zip.size()!=3||!zip.stream().map(ZipEntry::getName).collect(java.util.stream.Collectors.toSet()).equals(Set.of("manifest.json","manifest.sig","payload.zip")))throw new IOException("Ожидаются manifest.json, manifest.sig, payload.zip");
             byte[] data=small(zip,"manifest.json",65536),sig=small(zip,"manifest.sig",128);
-            Signature verifier=Signature.getInstance("Ed25519");verifier.initVerify(key);verifier.update(data);
-            if(!verifier.verify(sig))throw new SignatureException("Подпись пакета не подтверждена");
-            Manifest manifest=JSON.readValue(data,Manifest.class);validate(manifest,current,channel);
+            Manifest manifest=verifiedManifest(data,sig,key,current,channel,expected);
             Path payload=temp.resolve("payload.zip");var entry=zip.getEntry("payload.zip");
             if(entry.isDirectory()||entry.getSize()<0||entry.getSize()>LIMIT)throw new IOException("Недопустимый payload");
             try(var in=zip.getInputStream(entry);var out=Files.newOutputStream(payload,StandardOpenOption.CREATE_NEW)){copy(in,out,LIMIT);}
@@ -203,7 +245,7 @@ final class ReleasePackages {
                 String binary=System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")?"java.exe":"java";
                 Path java=Path.of(System.getProperty("java.home"),"bin",binary);
                 ProcessBuilder builder=new ProcessBuilder(java.toString(),"-jar",jar.toString()).directory(content.toFile());
-                builder.environment().keySet().removeIf(x->x.startsWith("JW_")||x.startsWith("GITHUB_")||x.startsWith("GH_")||Set.of("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","_JAVA_OPTIONS").contains(x));
+                cleanPluginEnvironment(builder.environment());
                 builder.environment().put("ORBITA_PLUGIN_DATA",dataDir.toAbsolutePath().toString());
                 builder.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
                 Process process=builder.start();process.getOutputStream().close();started=true;
@@ -211,6 +253,13 @@ final class ReleasePackages {
                 return process;
             }finally{if(!started)removeTree(run);}
         }
+    }
+    static void cleanPluginEnvironment(Map<String,String> environment){
+        environment.keySet().removeIf(name->{
+            String key=name.toUpperCase(Locale.ROOT);
+            return key.startsWith("ORBITA_")||key.startsWith("JW_")||key.startsWith("GITHUB_")
+                ||key.startsWith("GH_")||Set.of("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","_JAVA_OPTIONS").contains(key);
+        });
     }
     private static byte[] boundedFile(Path p,int limit)throws IOException{
         if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||Files.size(p)>limit)throw new IOException("Некорректный файл пакета");

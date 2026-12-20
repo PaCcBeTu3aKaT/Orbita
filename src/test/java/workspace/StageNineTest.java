@@ -136,4 +136,42 @@ class StageNineTest {
         store.remove(second);assertEquals(List.of(first),store.list());
         assertFalse(Files.exists(second.path()));assertEquals("keep",Files.readString(data));
     }
+
+    @Test void cachedUpdateRequiresOriginalSignatureAndPayload()throws Exception{
+        var pair=key();
+        var store=new ReleasePackages(temp.resolve("store"));
+        var archive=bundle(pair,"orbita","update","0.9.0","preview",ReleasePackages.platform(),files(),false);
+        var key=pair.getPublic();
+        assertFalse(store.hasVerifiedUpdate("0.9.0",key,"0.8.0-dev","preview"));
+        var slot=store.stageUpdate(archive,key,"0.8.0-dev","preview","0.9.0");
+        assertTrue(store.hasVerifiedUpdate("0.9.0",key,"0.8.0-dev","preview"));
+        assertThrows(SignatureException.class,()->store.hasVerifiedUpdate("0.9.0",key().getPublic(),"0.8.0-dev","preview"));
+        assertThrows(IOException.class,()->store.hasVerifiedUpdate("0.9.0",key,"0.8.0-dev","stable"));
+        Path payload=slot.path().resolve("payload.zip");
+        byte[] bytes=Files.readAllBytes(payload);
+        bytes[0]^=1;
+        Files.write(payload,bytes);
+        assertThrows(IOException.class,()->store.hasVerifiedUpdate("0.9.0",key,"0.8.0-dev","preview"));
+        bytes[0]^=1;
+        Files.write(payload,bytes);
+        Files.write(slot.path().resolve("manifest.sig"),new byte[64]);
+        assertThrows(SignatureException.class,()->store.hasVerifiedUpdate("0.9.0",key,"0.8.0-dev","preview"));
+    }
+
+    @Test void unrelatedSignedBundlesNeverEnterUpdateStore()throws Exception{
+        var pair=key();
+        var store=new ReleasePackages(temp.resolve("store"));
+        var plugin=bundle(pair,"example","plugin","0.9.0","preview","any",files(),false);
+        var other=bundle(pair,"orbita","update","0.9.1","preview",ReleasePackages.platform(),files(),false);
+        for(Path archive:List.of(plugin,other))
+            assertThrows(IOException.class,()->store.stageUpdate(archive,pair.getPublic(),"0.8.0-dev","preview","0.9.0"));
+        assertTrue(store.list().isEmpty());
+    }
+
+    @Test void pluginDoesNotInheritApplicationVariables(){
+        var env=new HashMap<>(Map.of("Path","bin","Orbita_TOKEN","a","ORBITA_PLUGIN_DATA","b",
+            "JW_HOME","c","GH_TOKEN","d","GITHUB_TOKEN","e","JAVA_TOOL_OPTIONS","f"));
+        ReleasePackages.cleanPluginEnvironment(env);
+        assertEquals(Map.of("Path","bin"),env);
+    }
 }
