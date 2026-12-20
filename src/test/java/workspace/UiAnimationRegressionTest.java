@@ -338,6 +338,57 @@ class UiAnimationRegressionTest {
         return root.lookupAll(".button").stream().filter(n->n instanceof Button b&&text.equals(b.getText()))
             .map(Button.class::cast).findFirst().orElseThrow();
     }
+    private static void waitForRecent(OrbitaFiles picker)throws Exception{
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+        while(!fx(()->(Boolean)field(picker,"ready"))&&System.nanoTime()<until)Thread.sleep(10);
+        assertTrue(fx(()->(Boolean)field(picker,"ready")));
+    }
+    @Test void recentMetadataPreservesHistoryAndSkipsMissingFiles()throws Exception{
+        var a=java.nio.file.Files.writeString(temp.resolve("z.py"),"abc");
+        var b=java.nio.file.Files.createFile(temp.resolve("a.xlsx"));
+        var result=OrbitaFiles.recentMetadata(List.of(a,temp.resolve("deleted"),temp,b,a));
+        assertEquals(List.of(a,b),List.copyOf(result.keySet()));
+        assertEquals(3,result.get(a).size());assertTrue(result.get(a).modified()>0);
+        assertEquals("Python",FileBrowserUi.type(result.get(a)));
+        assertEquals("Excel",FileBrowserUi.type(result.get(b)));
+    }
+    @Test void cloudSortingPreservesSelectionAcrossPages()throws Exception{
+        var folder=new FileProvider.Entry("folder","Documents",true,0,"","",false);
+        var big=new FileProvider.Entry("big","a.pdf",false,30,"2026-03-04T12:00:00+05:00","",false);
+        var small=new FileProvider.Entry("small","z.py",false,10,"2026-03-04T09:00:00Z","",false);
+        var middle=new FileProvider.Entry("middle","m.docx",false,20,"unknown","",false);
+        FileProvider provider=(FileProvider)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[]{FileProvider.class},(proxy,method,args)->switch(method.getName()){
+                case "label"->"Test";case "rootId"->"root";
+                case "list"->"page2".equals(args[1])?new FileProvider.Page(List.of(middle),""):
+                    new FileProvider.Page(List.of(big,small,folder),"page2");
+                default->throw new AssertionError(method);
+            });
+        CloudExplorer cloud=fx(()->{
+            var view=new CloudExplorer(provider,null,()->true,e->{throw new AssertionError(e);});
+            display(view);return view;
+        });
+        try{
+            waitForListing(cloud);
+            fx(()->{
+                ListView<?> rows=(ListView<?>)field(cloud,"entries");
+                rows.getSelectionModel().select(1);assertEquals(big,rows.getSelectionModel().getSelectedItem());
+                ((Button)cloud.lookup("#cloud-column-2")).fire();
+                assertEquals(List.of(folder,small,big),rows.getItems());
+                ((Button)field(cloud,"more")).fire();return null;
+            });
+            waitForListing(cloud);
+            fx(()->{
+                ListView<?> rows=(ListView<?>)field(cloud,"entries");
+                assertEquals(List.of(folder,small,middle,big),rows.getItems());
+                assertEquals(big,rows.getSelectionModel().getSelectedItem());
+                ((Button)cloud.lookup("#cloud-column-3")).fire();
+                ((Button)cloud.lookup("#cloud-column-3")).fire();
+                assertEquals(List.of(folder,small,big,middle),rows.getItems());
+                assertEquals(big,rows.getSelectionModel().getSelectedItem());return null;
+            });
+        }finally{fx(()->{cloud.close();cloud.getScene().getWindow().hide();return null;});}
+    }
     @Test void chooserHistorySelectionAndKeyboard() throws Exception {
         Path one=java.nio.file.Files.createFile(temp.resolve("a.txt"));
         Path two=java.nio.file.Files.createFile(temp.resolve("b.txt"));
@@ -352,7 +403,11 @@ class UiAnimationRegressionTest {
             fx(()->{
                 DialogPane pane=((Dialog<?>)field(picker,"dialog")).getDialogPane();
                 pane.applyCss();pane.layout();
-                button(pane,"Недавние").fire();
+                button(pane,"Недавние").fire();return null;
+            });
+            waitForRecent(picker);
+            fx(()->{
+                DialogPane pane=((Dialog<?>)field(picker,"dialog")).getDialogPane();
                 var list=(ListView<?>)field(picker,"list");
                 var address=(TextField)field(picker,"address");
                 assertEquals("Недавние",address.getText());assertTrue(((Button)field(picker,"up")).isDisabled());
@@ -366,8 +421,11 @@ class UiAnimationRegressionTest {
                 cell.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,"","",javafx.scene.input.KeyCode.A,false,true,false,false));
                 assertEquals(2,list.getSelectionModel().getSelectedItems().size());
                 ((Button)field(picker,"previous")).fire();assertEquals(temp.toString(),address.getText());
-                ((Button)field(picker,"next")).fire();assertEquals("Недавние",address.getText());
-                assertEquals(2,list.getItems().size());return null;
+                ((Button)field(picker,"next")).fire();assertEquals("Недавние",address.getText());return null;
+            });
+            waitForRecent(picker);
+            fx(()->{
+                assertEquals(2,((ListView<?>)field(picker,"list")).getItems().size());return null;
             });
         } finally {fx(()->{((Dialog<?>)field(picker,"dialog")).close();return null;});}
     }
@@ -412,7 +470,17 @@ class UiAnimationRegressionTest {
                 ((Button)field(cloud,"up")).fire();return null;
             });
             waitForListing(cloud);
-            fx(()->{assertEquals("",((TextField)field(cloud,"search")).getText());return null;});
+            fx(()->{
+                assertEquals("",((TextField)field(cloud,"search")).getText());
+                ((Button)field(cloud,"previous")).fire();return null;
+            });
+            waitForListing(cloud);
+            fx(()->{
+                assertEquals("Documents",((Button)cloud.lookup("#cloud-path-1")).getText());
+                ((Button)field(cloud,"following")).fire();return null;
+            });
+            waitForListing(cloud);
+            fx(()->{assertNull(cloud.lookup("#cloud-path-1"));return null;});
         } finally {fx(()->{cloud.close();cloud.getScene().getWindow().hide();motion.close();return null;});}
     }
     private static void press(Node n,KeyCode code,boolean shift,boolean shortcut){

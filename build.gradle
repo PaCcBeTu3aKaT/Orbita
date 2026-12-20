@@ -3,11 +3,12 @@ plugins {
 }
 
 group = 'workspace'
-version = '0.7.0-alpha-refinement-8-drive-fix'
+def buildInfo = new Properties()
+file('src/main/resources/workspace/build-info.properties').withInputStream { buildInfo.load(it) }
+version = buildInfo.getProperty('version')
+def numericVersion = project.version.toString().tokenize('-').first()
 
 tasks.named('processResources') {
-    inputs.property('orbitaVersion', project.version.toString())
-    filesMatching('workspace/build-info.properties') { expand(orbitaVersion: project.version.toString()) }
     // Build-time inputs only. Never copy an entire developer properties file into the app.
     def registration = file(providers.environmentVariable('ORBITA_OAUTH_CONFIG').getOrElse('orbita-oauth.properties'))
     def keys = ['GOOGLE','YANDEX'].collectMany { provider ->
@@ -219,7 +220,7 @@ tasks.register('packageApp', Exec) {
         if(file("${fxHome}/legal").isDirectory()) copy { from(file("${fxHome}/legal")); into(inputDir.get().dir('javafx/legal')) }
         def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(27) }.get()
         def jpackage = launcher.metadata.installationPath.file("bin/jpackage${isWindows?'.exe':''}").asFile
-        def cmd = [jpackage.absolutePath,'--type','app-image','--name','Orbita','--app-version','0.7.0','--vendor','Orbita','--input',inputDir.get().asFile.absolutePath,'--dest',outputDir.get().asFile.absolutePath,'--main-jar',tasks.jar.archiveFileName.get(),'--main-class','workspace.Main','--add-modules','java.se,jdk.compiler,jdk.crypto.ec,jdk.zipfs,jdk.unsupported,jdk.localedata,jdk.jfr,jdk.management,jdk.httpserver','--jlink-options','--strip-debug --no-header-files --no-man-pages --compress zip-6','--java-options','--module-path="$APPDIR/javafx/lib"','--java-options','--add-modules=javafx.controls,javafx.media,jfx.incubator.richtext','--java-options','--enable-native-access=javafx.graphics,javafx.media,ALL-UNNAMED']
+        def cmd = [jpackage.absolutePath,'--type','app-image','--name','Orbita','--app-version',numericVersion,'--vendor','Orbita','--input',inputDir.get().asFile.absolutePath,'--dest',outputDir.get().asFile.absolutePath,'--main-jar',tasks.jar.archiveFileName.get(),'--main-class','workspace.Main','--add-modules','java.se,jdk.compiler,jdk.crypto.ec,jdk.zipfs,jdk.unsupported,jdk.localedata,jdk.jfr,jdk.management,jdk.httpserver','--jlink-options','--strip-debug --no-header-files --no-man-pages --compress zip-6','--java-options','--module-path="$APPDIR/javafx/lib"','--java-options','--add-modules=javafx.controls,javafx.media,jfx.incubator.richtext','--java-options','--enable-native-access=javafx.graphics,javafx.media,ALL-UNNAMED']
         if(isWindows)cmd += ['--icon',file('packaging/pw-sovietwave.ico').absolutePath,'--java-options','-Djava.library.path="$APPDIR/javafx/bin;$APPDIR/javafx/lib"']
         else if(!isMac)cmd += ['--icon',file('src/main/resources/workspace/brand/sovietwave-256.png').absolutePath]
         commandLine cmd
@@ -707,7 +708,7 @@ tasks.register('guestDirectoryRegressionSmoke', JavaExec) {
 // Portable distribution for Windows computers with the Java and JavaFX SDKs already installed.
 tasks.register('portableWindows', Zip) {
     dependsOn 'verifyPackagedOAuth', jar
-    archiveFileName = 'Orbita-0.7.0-Alpha-Google-Drive-Windows.zip'
+    archiveFileName = "Orbita-${project.version}-Windows.zip"
     destinationDirectory = layout.buildDirectory.dir('distributions')
     into('Orbita') {
         from('RUN_WINDOWS.bat', 'RUN_WINDOWS.ps1')

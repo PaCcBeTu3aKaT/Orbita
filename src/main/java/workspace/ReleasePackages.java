@@ -42,6 +42,14 @@ final class ReleasePackages {
         int[] aa=version(a),bb=version(b);
         for(int i=0;i<3;i++){int c=Integer.compare(aa[i],bb[i]);if(c!=0)return c;}return 0;
     }
+    // Only the running application may have the development suffix. Published packages remain X.Y.Z.
+    private static String numericBuild(String current){
+        return current.endsWith("-dev")?current.substring(0,current.length()-4):current;
+    }
+    static boolean newer(String candidate,String current){
+        int comparison=compareVersion(candidate,numericBuild(current));
+        return comparison>0||(comparison==0&&current.endsWith("-dev"));
+    }
     private static int[] version(String s){
         if(s==null||!s.matches("(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})"))throw new IllegalArgumentException("Версия должна иметь формат X.Y.Z");
         return Arrays.stream(s.split("\\.")).mapToInt(Integer::parseInt).toArray();
@@ -61,8 +69,8 @@ final class ReleasePackages {
                 ||m.permissions()==null||m.dependencies()==null||!m.dependencies().isEmpty()
                 ||m.permissions().size()>32||m.permissions().stream().anyMatch(x->x==null||x.isBlank()||x.length()>200)
                 ||m.description()==null||m.description().length()>4000
-                ||compareVersion(current,m.minOrbita())<0||compareVersion(current,m.maxOrbita())>0
-                ||("update".equals(m.kind())&&(!"orbita".equals(m.id())||compareVersion(m.version(),current)<=0))
+                ||compareVersion(numericBuild(current),m.minOrbita())<0||compareVersion(numericBuild(current),m.maxOrbita())>0
+                ||("update".equals(m.kind())&&(!"orbita".equals(m.id())||!newer(m.version(),current)))
                 ||("plugin".equals(m.kind())&&("orbita".equals(m.id())||m.entrypoint()==null||!m.entrypoint().matches("[A-Za-z0-9_/-]+[A-Za-z0-9_.-]*\\.jar")||Arrays.stream(m.entrypoint().split("/")).anyMatch(x->x.isEmpty()||x.equals("..")||x.equals(".")))))throw new IOException("Несовместимый манифест, канал, платформа или зависимости");
             version(m.version());
         } catch(IllegalArgumentException|NullPointerException ex){throw new IOException("Некорректный манифест",ex);}
@@ -147,7 +155,7 @@ final class ReleasePackages {
                         Path mf=slot.resolve("manifest.json"),sf=slot.resolve("signer");
                         if(!Files.isRegularFile(mf,LinkOption.NOFOLLOW_LINKS)||Files.size(mf)>65536||!Files.isRegularFile(sf,LinkOption.NOFOLLOW_LINKS)||Files.size(sf)!=64)continue;
                         Manifest m;
-                        try{m=JSON.readValue(boundedFile(mf,65536),Manifest.class);validate(m,"0.7.0",m.channel());}catch(IOException|RuntimeException ex){continue;}
+                        try{m=JSON.readValue(boundedFile(mf,65536),Manifest.class);validate(m,WorkspaceBrand.BUILD,m.channel());}catch(IOException|RuntimeException ex){continue;}
                         if(m.version()!=null&&m.version().matches("(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})")&&family.getFileName().toString().equals(m.id())&&slot.getFileName().toString().equals(m.version())){Path payload=slot.resolve("payload.zip");if(Files.isRegularFile(payload,LinkOption.NOFOLLOW_LINKS)&&Files.size(payload)<=LIMIT)result.add(new Slot(m,Files.readString(sf),slot,Files.size(payload)));}
                     }
                 }

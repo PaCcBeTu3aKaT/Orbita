@@ -17,7 +17,11 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     private final Consumer<Throwable> errors;
     private final Supplier<List<FileProvider>> otherDrives;
     private final ListView<FileProvider.Entry> entries=new ListView<>();
-    private final Label status=new Label(),address=new Label();
+    private final Label status=new Label();
+    private final HBox crumbs=new HBox(2);
+    private final ScrollPane address=new ScrollPane(crumbs);
+    private final MenuButton create=new MenuButton("Создать",Icons.icon("plus",18));
+    private final MenuButton sort=new MenuButton("",Icons.icon("arrow-down-up",18));
     private final Button more=new Button("Ещё"),up=new Button("Назад"),refresh=new Button("Обновить");
     private final Deque<String> parents=new ArrayDeque<>(),names=new ArrayDeque<>();
     private final List<FileProvider.Entry> loaded=new ArrayList<>();
@@ -35,7 +39,11 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     private boolean tileMode;
     private MotionEngine animations;
     private final StackPane surface=new StackPane();
-    void animations(MotionEngine engine){animations=engine;}
+    void animations(MotionEngine engine){
+        animations=engine;
+        Supplier<Theme> colors=()->Objects.requireNonNullElse(appearance.get(),Theme.GRAPHITE);
+        MorphMenuSkin.install(create,colors,engine);MorphMenuSkin.install(sort,colors,engine);
+    }
     private ViewModeSwitch modes;
     private java.util.function.DoubleSupplier scale=()->1;
     private Supplier<Theme> appearance=()->null;
@@ -97,26 +105,37 @@ final class CloudExplorer extends VBox implements AutoCloseable {
                 });
                 if(empty||e==null){setGraphic(null);setTooltip(null);return;}
 
-                Label detail=new Label(metadata(e));detail.getStyleClass().add("muted");detail.setMinWidth(90);
-                HBox row=FileBrowserUi.row(fileIcon(e,20),e.name(),detail);
+                HBox row=FileBrowserUi.details(fileIcon(e,18),metadataById.computeIfAbsent(e.id(),id->Metadata.from(e)),CloudExplorer.this::fit);
                 setGraphic(row);setTooltip(new Tooltip(e.name()));
             }
         });
         entries.setPlaceholder(new Label("Нет объектов"));
 
         up.setText("");up.setTooltip(new Tooltip("Вверх"));up.setAccessibleText("Вверх");up.setGraphic(Icons.icon("arrow-up",18));
-        up.setOnAction(e->{if(trash){trash=false;parent=provider.rootId();parents.clear();names.clear();navigate(-1);}else if(!parents.isEmpty()){parent=parents.pop();names.pop();navigate(-1);}});
+        up.setOnAction(e->ancestor(trash?0:Math.max(0,names.size()-1)));
         refresh.setText("");refresh.setGraphic(Icons.icon("refresh-cw",18));refresh.setTooltip(new Tooltip("Обновить"));refresh.setAccessibleText("Обновить");refresh.setOnAction(e->load(false));
         more.setOnAction(e->load(true));
-        Button bin=iconButton("trash-2","Корзина",()->{if(!trash){trash=true;navigate(1);}});
-        MenuButton create=new MenuButton("Создать",Icons.icon("plus",18));
+        Button bin=iconButton("trash-2","Корзина",()->{if(available()&&!trash){remember();trash=true;navigate(1);}});
         create.getItems().add(UiComponents.menu("Создать папку",()->{if(trash||!listingReady)return;name("Новая папка","Новая папка").ifPresent(n->mutate(()->provider.mkdir(parent,n)));}));
         Button upload=iconButton("upload","Выгрузить",this::upload),download=iconButton("download","Скачать",this::download);
-        MenuButton sort=new MenuButton("",Icons.icon("arrow-down-up",18));sort.setTooltip(new Tooltip("Сортировка"));
-        RadioMenuItem asc=new RadioMenuItem("По имени (А–Я)"),desc=new RadioMenuItem("По имени (Я–А)");ToggleGroup order=new ToggleGroup();asc.setToggleGroup(order);desc.setToggleGroup(order);asc.setSelected(true);
-        asc.setOnAction(e->{descending=false;render();});desc.setOnAction(e->{descending=true;render();});sort.getItems().setAll(asc,desc);
-        address.getStyleClass().add("muted");address.setMaxWidth(Double.MAX_VALUE);HBox.setHgrow(address,Priority.ALWAYS);
-        HBox navigation=new HBox(6,up,refresh,address,search);navigation.setAlignment(javafx.geometry.Pos.CENTER_LEFT);navigation.getStyleClass().add("file-navigation");
+        sort.setTooltip(new Tooltip("Сортировка"));
+        HBox header=header(sort);sort.setAccessibleText("Сортировка");
+        crumbs.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        address.getStyleClass().add("breadcrumb-bar");address.setFitToHeight(true);address.setMinWidth(0);
+        address.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);address.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        StackPane path=new StackPane(address);path.setMinWidth(0);path.getStyleClass().add("address-active");HBox.setHgrow(path,Priority.ALWAYS);
+        HBox navigation=new HBox(6,previous,following,up,refresh,path,search);
+        navigation.setAlignment(javafx.geometry.Pos.CENTER_LEFT);navigation.getStyleClass().add("file-navigation");
+        addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED,e->{
+            if(!available())return;
+            if(e.isAltDown())switch(e.getCode()){
+                case LEFT->previous.fire();case RIGHT->following.fire();case UP->up.fire();default->{return;}
+            }
+            else if(e.getCode()==javafx.scene.input.KeyCode.F5)refresh.fire();
+            else if(e.isShortcutDown()&&e.getCode()==javafx.scene.input.KeyCode.F){focusSearch();search.selectAll();}
+            else return;
+            e.consume();
+        });
         HBox.setHgrow(search,Priority.SOMETIMES);
         var layer=OrbitaFiles.selectionLayer(entries);layer.setMinHeight(0);
         entries.setOnContextMenuRequested(e->{ContextMenu menu=actionsMenu();menu.show(entries,e.getScreenX(),e.getScreenY());e.consume();});
@@ -127,7 +146,8 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         RangeSelection.install(tileLayer,tileScroll,entries.getSelectionModel(),tiles::visibleNodes);
         entries.getItems().addListener((javafx.collections.ListChangeListener<FileProvider.Entry>)c->{anchor=-1;refreshTiles();});
         entries.getSelectionModel().getSelectedIndices().addListener((javafx.collections.ListChangeListener<Integer>)c->updateTileSelection());
-        surface.getChildren().setAll(layer,tileLayer);
+        VBox table=new VBox(4,header,layer);table.setMinSize(0,0);VBox.setVgrow(layer,Priority.ALWAYS);
+        surface.getChildren().setAll(table,tileLayer);
         surface.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED,e->{
             if(e.getCode()==javafx.scene.input.KeyCode.BACK_SPACE){up.fire();e.consume();}
             else if(tileMode&&e.isShortcutDown()&&e.getCode()==javafx.scene.input.KeyCode.A){
@@ -136,7 +156,7 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         });
         surface.getStyleClass().add("file-surface");surface.setMinHeight(0);VBox.setVgrow(surface,Priority.ALWAYS);
         modes=new ViewModeSwitch(false,()->motion.getAsBoolean(),show->{
-            tileMode=show;layer.setVisible(!show);layer.setManaged(!show);tileLayer.setVisible(show);tileLayer.setManaged(show);
+            tileMode=show;table.setVisible(!show);table.setManaged(!show);tileLayer.setVisible(show);tileLayer.setManaged(show);
             if(show){refreshTiles();int selected=entries.getSelectionModel().getSelectedIndex();if(selected>=0)tiles.reveal(selected);}else tiles.clear();
         });
         modes.grid.setId("cloud-tiles");modes.list.setId("cloud-list-mode");
@@ -155,6 +175,45 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     private boolean usable(){return !closed&&active.getAsBoolean();}
     private boolean available(){return usable()&&task==null;}
     private <T> void request(Request<T> operation,Consumer<T> success){if(!available())return;status.setText("Выполняется…");setDisable(true);task=Thread.ofVirtual().start(()->{try{T result=operation.run();Platform.runLater(()->{task=null;setDisable(false);if(usable())success.accept(result);});}catch(Exception ex){Platform.runLater(()->{task=null;setDisable(false);if(usable()){status.setText("Операция не завершена");errors.accept(ex);}});}});}
+    private record Location(String parent,List<String> parents,List<String> names,boolean trash){}
+    private final Deque<Location> back=new ArrayDeque<>(),forward=new ArrayDeque<>();
+    private final Button previous=iconButton("chevron-left","Назад",()->history(back,forward,-1));
+    private final Button following=iconButton("chevron-right","Вперёд",()->history(forward,back,1));
+    private Location location(){return new Location(parent,List.copyOf(parents),List.copyOf(names),trash);}
+    private void remember(){
+        if(back.size()>=100)back.removeLast();
+        back.push(location());forward.clear();
+    }
+    private void history(Deque<Location> from,Deque<Location> to,int direction){
+        if(!available()||from.isEmpty())return;
+        to.push(location());var target=from.pop();
+        parent=target.parent();trash=target.trash();
+        names.clear();names.addAll(target.names());parents.clear();parents.addAll(target.parents());
+        navigate(direction);
+    }
+    private void ancestor(int depth){
+        if(!available()||(!trash&&depth>=names.size()))return;
+        remember();trash=false;
+        while(names.size()>depth){names.pop();parent=parents.pop();}
+        navigate(-1);
+    }
+    private void showPath(){
+        previous.setDisable(back.isEmpty());following.setDisable(forward.isEmpty());
+        up.setDisable(!trash&&parents.isEmpty());
+        crumbs.getChildren().clear();
+        List<String> path=new ArrayList<>();path.add(provider.label());
+        if(trash)path.add("Корзина");else path.addAll(names.reversed());
+        for(int i=0;i<path.size();i++){
+            int depth=i;
+            if(i>0)crumbs.getChildren().add(Icons.icon("chevron-right",14));
+            Button part=new Button(path.get(i));part.getStyleClass().add("breadcrumb");
+            part.setId("cloud-path-"+i);part.setMinWidth(Region.USE_PREF_SIZE);
+            if(i<path.size()-1)part.setOnAction(e->ancestor(depth));
+            else part.setOnAction(e->entries.requestFocus());
+            crumbs.getChildren().add(part);
+        }
+        Platform.runLater(()->address.setHvalue(address.getHmax()));
+    }
     private void navigate(int direction){
         if(animations!=null)animations.reset(surface);
         load(false,direction);
@@ -162,10 +221,9 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     private void load(boolean append){load(append,0);}
     private void load(boolean append,int direction){
         if(!available())return;
-        if(!append){listingReady=false;tileScroll.setVvalue(0);loaded.clear();seenCursors.clear();next="";render();more.setDisable(true);}
+        if(!append){listingReady=false;tileScroll.setVvalue(0);loaded.clear();seenCursors.clear();next="";render();metadataById.clear();more.setDisable(true);}
         if(direction!=0)search.clear();
-        up.setDisable(!trash&&parents.isEmpty());
-        address.setText(provider.label()+" / "+(trash?"Корзина":String.join(" / ",names.reversed())));
+        if(!append)showPath();
         String id=parent,cursor=append?next:"";boolean inTrash=trash;
         Set<String> ids=new HashSet<>();for(var item:loaded)ids.add(item.id());
         Set<String> cursors=Set.copyOf(seenCursors);
@@ -175,6 +233,7 @@ final class CloudExplorer extends VBox implements AutoCloseable {
             return p;
         },p->{
             if(!cursor.isBlank())seenCursors.add(cursor);
+            for(var item:p.entries())metadataById.put(item.id(),Metadata.from(item));
             loaded.addAll(p.entries());next=Objects.toString(p.next(),"");listingReady=true;
             render();
             if(direction!=0&&animations!=null&&getScene()!=null&&isVisible())animations.folder(surface,direction);
@@ -187,16 +246,48 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         String next=Objects.toString(p.next(),"");
         if(!next.isBlank()&&(next.equals(cursor)||previousCursors.contains(next)||previousCursors.size()>=999))throw new IOException("Некорректная пагинация облачного диска");
     }
+    private record Metadata(String name,boolean folder,long size,long modified) implements FileBrowserUi.Item {
+        static Metadata from(FileProvider.Entry e){
+            long timestamp=0;
+            if(e.modified()!=null&&!e.modified().isBlank()){
+                try{timestamp=java.time.OffsetDateTime.parse(e.modified()).toInstant().toEpochMilli();}
+                catch(java.time.DateTimeException|ArithmeticException ignored){}
+            }
+            return new Metadata(e.name(),e.folder(),e.size(),timestamp);
+        }
+    }
+    private final Map<String,Metadata> metadataById=new HashMap<>();
+    private final Button[] headings=new Button[FileBrowserUi.COLUMNS.size()];
+    private int sortIndex;
+    private void fit(Region node,int index){
+        FileBrowserUi.column(node,index,entries,this,()->Objects.requireNonNullElse(appearance.get(),Theme.GRAPHITE));
+    }
+    private HBox header(MenuButton sort){
+        HBox bar=FileBrowserUi.header();
+        for(int i=0;i<headings.length;i++){
+            int index=i;
+            Button b=headings[i]=new Button();
+            b.setId("cloud-column-"+i);b.getStyleClass().add("file-column-title");fit(b,i);
+            b.setOnAction(e->{descending=sortIndex==index&&!descending;sortIndex=index;render();});
+            bar.getChildren().add(b);
+            MenuItem option=new MenuItem(FileBrowserUi.COLUMNS.get(i));option.setOnAction(e->b.fire());
+            sort.getItems().add(option);
+        }
+        return bar;
+    }
     private boolean descending;
     private void render(){
         String q=search.getText().strip().toLowerCase(Locale.ROOT);
-        var visible=loaded.stream().filter(e->e.name().toLowerCase(Locale.ROOT).contains(q)).sorted(Comparator.comparing(FileProvider.Entry::folder).reversed().thenComparing(FileProvider.Entry::name,descending?String.CASE_INSENSITIVE_ORDER.reversed():String.CASE_INSENSITIVE_ORDER)).toList();
+        for(int i=0;i<headings.length;i++)FileBrowserUi.sortTitle(headings[i],FileBrowserUi.COLUMNS.get(i),sortIndex==i,descending);
+        Comparator<Metadata> order=FileBrowserUi.order(FileBrowserUi.COLUMNS.get(sortIndex),descending);
+        var visible=loaded.stream().filter(e->e.name().toLowerCase(Locale.ROOT).contains(q))
+            .sorted(Comparator.comparing(e->metadataById.get(e.id()),order)).toList();
         if(entries.getItems().equals(visible))return;
         Set<String> selected=new HashSet<>();for(var item:entries.getSelectionModel().getSelectedItems())selected.add(item.id());
         entries.getItems().setAll(visible);entries.getSelectionModel().clearSelection();
         for(int i=0;i<visible.size();i++)if(selected.contains(visible.get(i).id()))entries.getSelectionModel().select(i);
     }
-    private void open(){var e=entries.getSelectionModel().getSelectedItem();if(!available()||trash||e==null)return;if(e.protectedEntry()){status.setText("Системная папка защищена");return;}if(e.folder()){parents.push(parent);names.push(e.name());parent=e.id();navigate(1);}else preview(e);}
+    private void open(){var e=entries.getSelectionModel().getSelectedItem();if(!available()||trash||e==null)return;if(e.protectedEntry()){status.setText("Системная папка защищена");return;}if(e.folder()){remember();parents.push(parent);names.push(e.name());parent=e.id();navigate(1);}else preview(e);}
     private Optional<String> name(String header,String value){TextInputDialog d=new TextInputDialog(value);if(theme!=null)theme.accept(d);else d.initOwner(owner);d.setTitle(provider.label());d.setHeaderText(header);return d.showAndWait().map(String::strip).filter(s->!s.isBlank());}
     private boolean confirm(String text){Alert d=new Alert(Alert.AlertType.CONFIRMATION,text,ButtonType.OK,ButtonType.CANCEL);if(theme!=null)theme.accept(d);else d.initOwner(owner);return d.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK;}
     private void mutate(Request<?> request){request(request,x->load(false));}

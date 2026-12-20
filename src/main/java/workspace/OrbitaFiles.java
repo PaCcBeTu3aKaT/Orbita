@@ -12,13 +12,28 @@ import java.util.function.Consumer;
 
 /** Local multiselect dialog shared by submission and directory import. */
 final class OrbitaFiles {
-    private record Entry(Path path,boolean folder,long size,long modified) {
-        Entry(Path path,boolean folder){this(path,folder,-1,0);}
-        String title(){return path.getFileName()==null?path.toString():path.getFileName().toString();}
-        FxWorkspace.FileEntry file(){return new FxWorkspace.FileEntry(path,folder,size,modified);}
+    record Entry(Path path,boolean folder,long size,long modified) implements FileBrowserUi.Item {
+        public String name(){return path.getFileName()==null?path.toString():path.getFileName().toString();}
+        static Entry read(Path file){
+            try{
+                var attrs=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class);
+                if(attrs.isDirectory()||attrs.isRegularFile())
+                    return new Entry(file,attrs.isDirectory(),attrs.size(),attrs.lastModifiedTime().toMillis());
+            }catch(java.io.IOException|SecurityException ignored){}
+            return null;
+        }
+    }
+    static Map<Path,Entry> recentMetadata(List<Path> paths){
+        Map<Path,Entry> result=new LinkedHashMap<>();
+        for(Path path:paths){
+            if(Thread.currentThread().isInterrupted())break;
+            if(path.getFileName()==null||result.containsKey(path))continue;
+            Entry e=Entry.read(path);if(e!=null&&!e.folder())result.put(path,e);
+        }
+        return result;
     }
     private FileBrowserUi.Context ui;
-    private final String[] columns={"Имя","Тип","Размер","Дата изменения"};
+    private final String[] columns=FileBrowserUi.COLUMNS.toArray(String[]::new);
     private final Button[] headings=new Button[4];
     private final HBox crumbs=new HBox(2);
     private final ScrollPane trail=new ScrollPane(crumbs);
@@ -101,13 +116,7 @@ final class OrbitaFiles {
                 super.updateItem(e,empty);setText(null);setGraphic(null);setTooltip(null);
                 setOnContextMenuRequested(empty||e==null?null:event->{context(e).show(this,event.getScreenX(),event.getScreenY());event.consume();});
                 if(!empty&&e!=null){
-                    var row=FileBrowserUi.row(FileBrowserUi.glyph(e.title(),e.folder,18,ui),e.title(),null);
-                    fit(row,0);
-                    var cells=new HBox(row);cells.setAlignment(Pos.CENTER_LEFT);
-                    String type=e.folder?"Папка":e.title().lastIndexOf('.')>0?e.title().substring(e.title().lastIndexOf('.')+1).toUpperCase(Locale.ROOT):"Файл";
-                    String date=e.modified==0?"—":java.time.Instant.ofEpochMilli(e.modified).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
-                    String[] values={e.title(),type,e.folder||e.size<0?"—":FxWorkspace.formatSize(e.size),date};
-                    for(int i=1;i<4;i++){Label l=new Label(values[i]);l.getStyleClass().add("muted");fit(l,i);cells.getChildren().add(l);}
+                    var cells=FileBrowserUi.details(FileBrowserUi.glyph(e.name(),e.folder,18,ui),e,OrbitaFiles.this::fit);
                     if(location!=null&&location.recent()){
                         Label path=new Label(Objects.toString(e.path.getParent(),""));path.getStyleClass().add("muted");path.setMinWidth(0);
                         path.maxWidthProperty().bind(list.widthProperty().subtract(45));setGraphic(new VBox(2,cells,path));
@@ -166,7 +175,7 @@ final class OrbitaFiles {
         VBox table=new VBox(4,header,files);table.setMinSize(0,0);
         var tiles=new ItemTiles<Entry>(list.getItems(),list.getSelectionModel(),Math.round(unit*4.6),Math.round(unit*4.6),e->{
             Label caption=new Label(e.path.getFileName().toString());caption.setWrapText(true);caption.setTooltip(new Tooltip(caption.getText()));
-            var tile=new VBox(5,FileBrowserUi.glyph(e.title(),e.folder,(int)unit,ui),caption);tile.setAlignment(Pos.CENTER);return tile;
+            var tile=new VBox(5,FileBrowserUi.glyph(e.name(),e.folder,(int)unit,ui),caption);tile.setAlignment(Pos.CENTER);return tile;
         },this::context,this::activate,(node,item)->ui.motion().hover(node));
         tiles.addEventFilter(KeyEvent.KEY_PRESSED,e->{
             if(e.getCode()==KeyCode.BACK_SPACE){up.fire();e.consume();}
@@ -242,7 +251,7 @@ final class OrbitaFiles {
     private void filter(){
         String q=search.getText().strip().toLowerCase(Locale.ROOT);
         for(int i=0;i<4;i++)FileBrowserUi.sortTitle(headings[i],columns[i],sortIndex==i,reverse);
-        Comparator<Entry> order=Comparator.comparing(Entry::file,FxWorkspace.fileComparator(columns[sortIndex],reverse));
+        Comparator<Entry> order=FileBrowserUi.order(columns[sortIndex],reverse);
         var selection=list.getSelectionModel();
         var keep=new HashSet<>(selection.getSelectedItems());
         var visible=entries.stream().filter(e->e.folder||mode!=Mode.DIRECTORY&&matches(e.path.getFileName().toString(),patterns))
@@ -276,18 +285,23 @@ final class OrbitaFiles {
         entries=List.of();search.clear();filter();
         if(destination.computer()){computer.getChildren().clear();probeDevices();poll.playFromStart();return;}
         if(destination.recent()){
-            entries=recent.stream().filter(p->p.getFileName()!=null).distinct().map(p->new Entry(p,false)).toList();
-            list.setPlaceholder(new Label("Файлы не найдены"));ready=true;filter();return;
+            list.setPlaceholder(new Label("Загрузка недавних файлов…"));
+            worker=Thread.ofVirtual().start(()->{
+                var result=List.copyOf(recentMetadata(recent).values());
+                Platform.runLater(()->{
+                    if(run!=revision)return;
+                    entries=result;list.setPlaceholder(new Label("Файлы не найдены"));ready=true;filter();
+                });
+            });
+            return;
         }
         list.setPlaceholder(new Label("Открытие папки…"));
         worker=Thread.ofVirtual().start(()->{
             try(var paths=Files.newDirectoryStream(target)){
                 List<Entry> result=new ArrayList<>();
                 for(Path f:paths){if(Thread.interrupted())return;if(f.getFileName().toString().equals(".journal"))continue;
-                    try{
-                        var attrs=Files.readAttributes(f,java.nio.file.attribute.BasicFileAttributes.class);
-                        if(attrs.isDirectory()||attrs.isRegularFile())result.add(new Entry(f,attrs.isDirectory(),attrs.size(),attrs.lastModifiedTime().toMillis()));
-                    }catch(java.io.IOException|SecurityException ignored){}}
+                    Entry item=Entry.read(f);if(item!=null)result.add(item);
+                }
 
                 Platform.runLater(()->{if(run==revision){ready=true;entries=result;list.setPlaceholder(new Label("Файлы не найдены"));filter();ui.motion().folder(views,1);}});
             }catch(Exception failure){Platform.runLater(()->{if(run==revision)list.setPlaceholder(new Label("Папка недоступна. Проверьте адрес или права доступа."));});}

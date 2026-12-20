@@ -9,8 +9,17 @@ import javafx.stage.Stage;
 final class WorkspaceBrand {
     static final String NAME = "Орбита";
     static final String BUILD = build();
-    static final String TITLE = NAME + " — " + BUILD.replace("-alpha-refinement-8-drive-fix"," Alpha · Google Диск").replace("-alpha-refinement-8-integration-login-selection-fix"," Alpha Refinement VIII Login & Selection Fix").replace("-alpha-refinement-8-integration-settings-fix"," Alpha Refinement VIII Integration Settings Fix").replace("-alpha-refinement-8-integration-preview"," Alpha Refinement VIII Integration Preview").replace("-alpha-refinement-8-stage-10-", " Alpha Refinement VIII Stage 10 ").replace("templates-preview","Templates Preview");
-    private static String build(){var values=new java.util.Properties();try(var in=WorkspaceBrand.class.getResourceAsStream("build-info.properties")){if(in!=null){values.load(in);return values.getProperty("version","dev");}}catch(java.io.IOException ignored){}return "dev";}
+    static final String TITLE = NAME + " — " + BUILD;
+    private static String build(){
+        var values=new java.util.Properties();
+        try(var in=WorkspaceBrand.class.getResourceAsStream("build-info.properties")){
+            if(in!=null){
+                values.load(in);
+                return values.getProperty("version","dev");
+            }
+        }catch(java.io.IOException ignored){}
+        return "dev";
+    }
     private WorkspaceBrand() {}
     static Path defaultRoot(Path home, boolean demo) {
         String suffix = demo ? " Demo" : "";
