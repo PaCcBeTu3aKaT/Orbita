@@ -3,6 +3,11 @@ package workspace;
 import jfx.incubator.scene.control.richtext.*;
 import jfx.incubator.scene.control.richtext.model.*;
 import javafx.scene.input.*;
+import javafx.scene.Cursor;
+import javafx.scene.text.Text;
+import javafx.scene.text.TextFlow;
+import jfx.incubator.scene.control.richtext.skin.CellContext;
+import jfx.incubator.scene.control.richtext.skin.RichTextAreaSkin;
 import javafx.scene.control.*;
 import java.io.*;
 import java.util.*;
@@ -70,13 +75,15 @@ final class NoteEditor extends RichTextArea {
             if(e.getCode()==KeyCode.ENTER&&continueList())e.consume();
             else if(e.getCode()==KeyCode.BACK_SPACE&&removeMarker())e.consume();
         }});
-        // A single marker is displayed in line with its text, not a second gutter checkbox.
-        // Only the marker itself toggles the item; clicking the first letter selects text normally.
+        // Intercept before the rich-text selection behavior moves the caret.
+        addEventFilter(MouseEvent.MOUSE_PRESSED,e->{
+            if(e.getButton()==MouseButton.PRIMARY&&taskBox(e)!=null)e.consume();
+        });
         addEventFilter(MouseEvent.MOUSE_CLICKED,e->{
-            if(!isEditable()||e.getButton()!=MouseButton.PRIMARY||e.getClickCount()!=1||!e.isStillSincePress())return;
-            var pt=sceneToLocal(e.getSceneX(),e.getSceneY());TextPos pos=getTextPosition(pt.getX(),pt.getY());
-            if(pos!=null&&pos.index()<getParagraphCount()&&pos.offset()<=1&&checkLine(pos.index())&&markerHit(e.getSceneX(),e.getSceneY())){
-                toggleTask(pos.index());e.consume();
+            CheckBox box=taskBox(e);
+            if(box!=null&&e.getButton()==MouseButton.PRIMARY){
+                if(isEditable()&&e.isStillSincePress())box.fire();
+                e.consume();
             }
         });
         setAccessibleHelp("Ctrl+Enter — отметить или снять отметку текущего пункта");
@@ -86,12 +93,51 @@ final class NoteEditor extends RichTextArea {
             }
         });
     }
-    private boolean markerHit(double x,double y){
-        for(var node:lookupAll("*"))if(node instanceof javafx.scene.text.Text text
-                &&MARKER_FONT.equals(text.getFont().getFamily())
-                &&(text.getText().equals("☐")||text.getText().equals("☑"))
-                &&text.localToScene(text.getBoundsInLocal()).contains(x,y))return true;
-        return false;
+    private static CheckBox taskBox(MouseEvent event){
+        for(var n=event.getPickResult().getIntersectedNode();n!=null;n=n.getParent()){
+            if(n instanceof CheckBox box&&box.getStyleClass().contains("note-task"))return box;
+            if(n instanceof NoteEditor)break;
+        }
+        return null;
+    }
+    // Keep the text segment for offsets, clipboard and undo. Only decorate visible paragraphs.
+    @Override protected RichTextAreaSkin createDefaultSkin(){
+        return new RichTextAreaSkin(this){
+            @Override public void applyStyles(CellContext context,StyleAttributeMap attrs,boolean paragraph){
+                super.applyStyles(context,attrs,paragraph);
+                if(!paragraph&&context.getNode() instanceof Text t&&attrs!=null
+                        &&MARKER_FONT.equals(attrs.getFontFamily())&&("☐".equals(t.getText())||"☑".equals(t.getText()))){
+                    t.getStyleClass().add("task-placeholder");
+                }
+                if(paragraph&&context.getNode() instanceof TextFlow flow&&!flow.getChildren().isEmpty()
+                        &&flow.getChildren().getFirst() instanceof Text marker&&marker.getStyleClass().contains("task-placeholder")){
+                    decorateTask(flow,marker);
+                }
+            }
+        };
+    }
+    private void decorateTask(TextFlow flow,Text marker){
+        CheckBox box=new CheckBox();
+        box.setManaged(false);box.setFocusTraversable(false);box.setPickOnBounds(true);
+        box.getStyleClass().add("note-task");
+        box.setSkin(new PackCheckBoxes.PackSkin(box));
+        box.setSelected("☑".equals(marker.getText()));
+        box.setAccessibleText(box.isSelected()?"Снять отметку":"Отметить выполненным");
+        box.disableProperty().bind(editableProperty().not());
+        box.setCursor(Cursor.HAND);
+        box.setOnAction(e->{
+            var b=box.localToScreen(box.getLayoutBounds());
+            if(b==null)return;
+            TextPos pos=getTextPosition(b.getCenterX(),b.getCenterY());
+            if(pos!=null&&isEditable()&&checkLine(pos.index()))toggleTask(pos.index());
+        });
+        Runnable align=()->{
+            var b=marker.getBoundsInParent();
+            double side=Math.max(14,Math.min(b.getWidth()+2,b.getHeight()));
+            box.resizeRelocate(Math.round(b.getMinX()),Math.round(b.getCenterY()-side/2),side,side);
+        };
+        marker.boundsInParentProperty().addListener((o,a,b)->align.run());
+        marker.setOpacity(0);flow.getChildren().add(box);align.run();
     }
     private boolean checkLine(int index){
         if(index<0||index>=getParagraphCount())return false;String line=getPlainText(index);return line.startsWith("☐ ")||line.startsWith("☑ ");

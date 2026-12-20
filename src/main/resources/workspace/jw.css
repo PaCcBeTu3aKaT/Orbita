@@ -376,7 +376,7 @@
 .file-tile:selected { -fx-background-color: -jw-pressed; }
 .file-tool, .file-tool:hover, .file-tool:focused { -fx-padding: 6 8; -fx-background-color: transparent; -fx-border-insets: 0; }
 .file-tool:hover { -fx-background-color: -jw-hover; }
-.file-view-modes { -fx-background-color: -jw-side; -fx-background-radius: 6px; -fx-padding: 3; -fx-spacing: 3; }
+.file-view-modes { -fx-background-color: transparent; -fx-padding: 0; }
 .file-view-modes .toggle-button { -fx-background-color: transparent; -fx-padding: 6; }
 .file-view-modes .toggle-button:selected { -fx-background-color: -jw-hover; }
 .photo-underlay .file-surface { -fx-background-color: -jw-side; }
@@ -448,7 +448,7 @@
 
 /* Orbita: native-control surface and density refinements. */
 .brand {-fx-padding:0 8 16 8;-fx-font-size:19px;}
-#file-navigation {-fx-background-color:-jw-bg;-fx-background-insets:0;-fx-background-radius:0;}
+#file-navigation {-fx-background-color:transparent;}
 .text-area {-fx-padding:0;-fx-background-insets:0;-fx-highlight-fill:-jw-accent;-fx-highlight-text-fill:-jw-bg;}
 .text-area > .scroll-pane,.text-area > .scroll-pane > .viewport,.text-area .content {-fx-background-color:transparent;-fx-background-radius:0;-fx-background-insets:0;-fx-padding:0;}
 .text-area .content {-fx-padding:10;}
@@ -465,7 +465,9 @@
 .combo-box-popup .list-cell {-fx-background-radius:4;}
 
 .orbita-view-modes .view-mode-indicator {-fx-background-color:-jw-pressed;-fx-background-radius:6px;}
-.orbita-view-modes .toggle-button,.orbita-view-modes .toggle-button:selected,.orbita-view-modes .toggle-button:hover {-fx-background-color:transparent;}
+.file-view-modes.orbita-view-modes .toggle-button {-fx-background-color:-jw-surface; -fx-padding:0;}
+.file-view-modes.orbita-view-modes .toggle-button:hover {-fx-background-color:-jw-hover;}
+.file-view-modes.orbita-view-modes .toggle-button:selected {-fx-background-color:transparent;}
 .review-star {-fx-background-color:transparent;-fx-font-size:28px;-fx-text-fill:-jw-muted;-fx-padding:2 8;}
 .submission-drop {-fx-background-color:-jw-surface;-fx-padding:8;}
 .notes-middle {-fx-padding:0 4 0 4;}
@@ -666,3 +668,11 @@
 .breadcrumb-segment .menu-button.breadcrumb-arrow { -fx-padding:0; -fx-min-width:1.9em; -fx-pref-width:1.9em; -fx-max-width:1.9em; }
 .file-places .button { -fx-background-color:transparent; -fx-alignment:center-left; }
 .file-places .button:hover,.file-places .button:focused { -fx-background-color:-jw-hover; }
+.markdown-rich .note-task.check-box { -fx-padding:0; -fx-label-padding:0; -fx-cursor:hand; }
+.markdown-rich .note-task.check-box > .box {
+    -fx-padding:0; -fx-background-color:-jw-surface; -fx-background-insets:0;
+    -fx-border-color:-jw-muted; -fx-border-width:1; -fx-background-radius:3; -fx-border-radius:3;
+}
+.markdown-rich .note-task.check-box > .box > .mark { -fx-padding:6; }
+.markdown-rich .note-task.check-box:hover > .box { -fx-border-color:-jw-accent; -fx-background-color:-jw-hover; }
+.markdown-rich .note-task.check-box:selected > .box { -fx-border-color:-jw-accent; -fx-background-color:-jw-accent; }

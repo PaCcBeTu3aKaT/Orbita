@@ -260,12 +260,12 @@ final class AcademicView {
         for(Node node:editor.getChildren())if(node instanceof FlowPane pane)for(Node tool:pane.getChildren())if(tool instanceof Button button&&button.getStyleClass().contains("note-format-tool"))button.addEventHandler(javafx.event.ActionEvent.ACTION,e->scheduleTools.run());
         formattingEditor.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED,e->{
             if(e.isShortcutDown()&&e.getButton()==javafx.scene.input.MouseButton.PRIMARY){
-                var pos=formattingEditor.getTextPosition(e.getX(),e.getY());String destination=formattingEditor.linkedNoteAt(pos);
+                var pos=formattingEditor.getTextPosition(e.getScreenX(),e.getScreenY());String destination=formattingEditor.linkedNoteAt(pos);
                 if(destination!=null){e.consume();javafx.application.Platform.runLater(()->{if(noteText==formattingEditor)followNoteId(destination);});}
             }
         });
         formattingEditor.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED,e->{
-            if(e.isShortcutDown()&&e.getCode()==javafx.scene.input.KeyCode.ENTER){e.consume();followNoteLink(formattingEditor);}
+            if(!e.isConsumed()&&e.isShortcutDown()&&e.getCode()==javafx.scene.input.KeyCode.ENTER){e.consume();followNoteLink(formattingEditor);}
         });
         formattingEditor.addEventFilter(javafx.scene.input.ContextMenuEvent.CONTEXT_MENU_REQUESTED,e->{
             if(!textMenu.isShowing())textMenu.show(formattingEditor,e.getScreenX(),e.getScreenY());e.consume();

@@ -21,6 +21,60 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class UiAnimationRegressionTest {
     private static final Theme THEME=new Theme(1,"Test","#181818","#252525","#333333","#eeeeee","#aaaaaa","#888888",8,14);
+    @Test void navigationAndViewSwitchFollowDensity() throws Exception {
+        fx(()->{
+            var modes=new ViewModeSwitch(true,()->false,v->{});
+            HBox nav=new HBox(6,new Button("A"),modes);nav.setId("file-navigation");
+            var root=new VBox(nav);Stage stage=display(root);
+            try {
+                for(var t:List.of(Theme.GRAPHITE,Theme.LIGHT,THEME))for(var d:UiDensity.values()){
+                    root.setStyle(t.css());d.apply(root);root.getStylesheets().setAll(t.radiusStylesheet());
+                    root.applyCss();root.layout();
+                    assertEquals(javafx.scene.paint.Color.TRANSPARENT,fill(nav));
+                    assertEquals(nav.getChildren().getFirst().getLayoutBounds().getHeight(),modes.getHeight(),1);
+                    assertEquals(modes.grid.getHeight(),modes.grid.getWidth(),1);
+                    assertEquals(modes.getWidth(),modes.grid.getWidth()+modes.list.getWidth()+3,1);
+                    for(var button:List.of(modes.list,modes.grid)){
+                        button.fire();root.applyCss();root.layout();
+                        var indicator=modes.lookup(".view-mode-indicator");
+                        assertEquals(button.localToScene(button.getLayoutBounds()).getCenterX(),indicator.localToScene(indicator.getLayoutBounds()).getCenterX(),1);
+                    }
+                }
+            } finally {stage.close();}
+            return null;
+        });
+    }
+    @Test void clickTaskMarkerAndReopen() throws Exception {
+        fx(()->{
+            NoteEditor editor=new NoteEditor("☐ first\n☐ second","",()->{});
+            VBox root=new VBox(editor);Stage stage=display(root);
+            try {
+                root.applyCss();root.layout();
+                var boxes=editor.lookupAll(".note-task").stream().map(CheckBox.class::cast)
+                    .sorted(Comparator.comparingDouble(b->b.localToScene(b.getLayoutBounds()).getCenterY())).toList();
+                assertEquals(2,boxes.size());
+                CheckBox box=boxes.getLast();
+                assertEquals(javafx.scene.Cursor.HAND,box.getCursor());
+                assertNotNull(box.lookup(".pack-check-mark"));
+                var bounds=box.localToScene(box.getLayoutBounds());
+                assertTrue(bounds.getWidth()>=14);
+                var mouse=javafx.scene.input.MouseButton.PRIMARY;
+                for(var type:List.of(javafx.scene.input.MouseEvent.MOUSE_PRESSED,javafx.scene.input.MouseEvent.MOUSE_RELEASED,javafx.scene.input.MouseEvent.MOUSE_CLICKED)){
+                    box.fireEvent(new javafx.scene.input.MouseEvent(type,bounds.getCenterX(),bounds.getCenterY(),0,0,mouse,1,
+                        false,false,false,false,type==javafx.scene.input.MouseEvent.MOUSE_PRESSED,false,false,false,false,true,
+                        new javafx.scene.input.PickResult(box,bounds.getCenterX(),bounds.getCenterY())));
+                }
+                assertEquals("☐ first\n☑ second",editor.getText());
+                NoteEditor copy=new NoteEditor(editor.getText(),editor.rich(),()->{});
+                root.getChildren().setAll(copy);root.applyCss();root.layout();
+                var checked=(CheckBox)copy.lookup(".note-task:selected");
+                assertNotNull(checked);assertTrue(checked.lookup(".pack-check-mark").isVisible());
+                checked.fire();assertEquals("☐ first\n☐ second",copy.getText());
+                copy.undo();assertEquals(editor.getText(),copy.getText());
+            } finally {stage.close();}
+            return null;
+        });
+    }
     @Test void responsiveFileColumnsShareAvailableSpace() throws Exception {
         fx(()->{
             ListView<String> list=new ListView<>();
