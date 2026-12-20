@@ -24,8 +24,17 @@ final class InlineExpander extends VBox {
         header.setId("inline-expander-header");header.setMaxWidth(Double.MAX_VALUE);header.setAccessibleText(title);
         Label caption=UiLanguage.localized(new Label(),title);Region spacer=new Region();HBox.setHgrow(spacer,Priority.ALWAYS);
         HBox label=new HBox(8,caption,spacer,arrow);label.setAlignment(Pos.CENTER_LEFT);label.setMaxWidth(Double.MAX_VALUE);label.setMouseTransparent(true);header.setGraphic(label);header.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
-        body=new StackPane(content);body.setId("inline-expander-body");body.setPadding(new Insets(8,10,10,10));body.setMinHeight(0);body.setClip(clip);clip.widthProperty().bind(body.widthProperty());clip.heightProperty().bind(body.heightProperty());
-        double natural=Math.max(80,content.prefHeight(-1)+20);body.maxHeightProperty().bind(progress.multiply(natural));body.prefHeightProperty().bind(progress.multiply(natural));body.visibleProperty().bind(progress.greaterThan(0));body.managedProperty().bind(body.visibleProperty());
+        // Measure the real content after CSS and at the current width, rather than
+        // capturing a pre-layout height that becomes stale on resizing or theme changes.
+        body=new StackPane(content){
+            @Override protected double computePrefHeight(double width){
+                return Math.max(80,super.computePrefHeight(width))*progress.get();
+            }
+        };
+        body.setId("inline-expander-body");body.setPadding(new Insets(8,10,10,10));body.setMinHeight(0);body.setMaxHeight(Region.USE_PREF_SIZE);body.setClip(clip);
+        clip.widthProperty().bind(body.widthProperty());clip.heightProperty().bind(body.heightProperty());
+        progress.addListener((o,a,before)->body.requestLayout());
+        body.visibleProperty().bind(progress.greaterThan(0));body.managedProperty().bind(body.visibleProperty());
         progress.addListener((o,a,b)->{arrow.setRotate(180*b.doubleValue());int radius=theme.get().radius();header.setStyle("-fx-background-radius:"+(b.doubleValue()>0?radius+" "+radius+" 0 0":radius)+";-fx-background-color:"+theme.get().surface()+";");});
         body.setStyle("-fx-background-color:"+theme.get().surface()+";-fx-background-radius:0 0 "+theme.get().radius()+" "+theme.get().radius()+";");
         expanded.addListener((o,a,b)->{if(animation!=null)animation.stop();double end=b?1:0;if(!motion.enabled())progress.set(end);else{animation=new Timeline(new KeyFrame(Duration.millis(Math.max(1,200*Math.abs(end-progress.get())/motion.speed())),new KeyValue(progress,end,Interpolator.EASE_BOTH)));animation.play();}});

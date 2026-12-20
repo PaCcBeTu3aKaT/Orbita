@@ -1,0 +1,164 @@
+package workspace;
+
+import javafx.application.Platform;
+import javafx.collections.ListChangeListener;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.stage.Stage;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class UiAnimationRegressionTest {
+    private static final Theme THEME=new Theme(1,"Test","#181818","#252525","#333333","#eeeeee","#aaaaaa","#888888",8,14);
+    @TempDir Path temp;
+
+    @BeforeAll static void startFx() throws Exception {
+        CountDownLatch ready=new CountDownLatch(1);
+        Platform.startup(()->{Platform.setImplicitExit(false);ready.countDown();});
+        assertTrue(ready.await(15,TimeUnit.SECONDS));
+    }
+    private static <T> T fx(Callable<T> code) throws Exception {
+        FutureTask<T> task=new FutureTask<>(code);Platform.runLater(task);
+        return task.get(20,TimeUnit.SECONDS);
+    }
+    private static Stage display(Region root){
+        Stage stage=new Stage();Scene scene=new Scene(root,800,600);
+        root.setStyle(THEME.css());
+        scene.getStylesheets().add(UiAnimationRegressionTest.class.getResource("jw.css").toExternalForm());
+        stage.setScene(scene);stage.show();root.applyCss();root.layout();return stage;
+    }
+    @Test void marqueeKeepsUnchangedRowsSelected() throws Exception {
+        fx(()->{
+            ListView<Integer> list=new ListView<>();
+            list.getItems().setAll(0,1,2,3,4);
+            var model=list.getSelectionModel();model.setSelectionMode(SelectionMode.MULTIPLE);
+            model.selectIndices(0,1,2);
+            List<Integer> removed=new ArrayList<>();int[] changes={0};
+            model.getSelectedIndices().addListener((ListChangeListener<Integer>)c->{changes[0]++;while(c.next())removed.addAll(c.getRemoved());});
+            RangeSelection.applySelection(model,Set.of(1,2,3));
+            assertEquals(Set.of(1,2,3),new HashSet<>(model.getSelectedIndices()));
+            assertEquals(List.of(0),removed);
+            int count=changes[0];RangeSelection.applySelection(model,Set.of(1,2,3));
+            assertEquals(count,changes[0]);
+            assertEquals(Set.of(0,1,2),RangeSelection.target(Set.of(0,1),Set.of(1,2),false));
+            assertEquals(Set.of(0,2),RangeSelection.target(Set.of(0,1),Set.of(1,2),true));
+            return null;
+        });
+    }
+    @Test void disclosureRemeasuresContentAndCloses() throws Exception {
+        fx(()->{
+            MotionEngine motion=new MotionEngine();motion.configure(false,1);
+            Region content=new Region();content.setPrefSize(100,100);
+            InlineExpander exp=new InlineExpander("Comment",content,false,()->THEME,motion);
+            VBox root=new VBox(exp);Stage stage=display(root);
+            try {
+                Button header=(Button)exp.lookup("#inline-expander-header");
+                Region body=(Region)exp.lookup("#inline-expander-body");
+                assertFalse(body.isManaged());header.fire();root.applyCss();root.layout();
+                double before=body.getHeight();assertTrue(before>=100,"initial body: "+before);
+                content.setPrefHeight(200);root.layout();
+                assertTrue(body.getHeight()>=before+95,"resized body: "+body.getHeight());
+                header.fire();root.layout();assertFalse(body.isManaged());assertFalse(body.isVisible());
+            } finally {stage.close();motion.close();}
+            return null;
+        });
+    }
+    private static final class HoverRegion extends Region {
+        void pointer(boolean value){setHover(value);}
+    }
+    @Test void disablingMotionStopsHoverAndResetsScale() throws Exception {
+        HoverRegion n=fx(()->new HoverRegion());
+        MotionEngine motion=fx(()->{var m=new MotionEngine();m.hover(n);n.pointer(true);return m;});
+        try {
+            // Wait for JavaFX pulses rather than testing only a manually assigned scale.
+            long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);
+            while(fx(n::getScaleX)<1.01 && System.nanoTime()<until)Thread.sleep(25);
+            fx(()->{assertTrue(n.getScaleX()>1.01);motion.configure(false,1);assertEquals(1.0,n.getScaleX());assertEquals(1.0,n.getScaleY());return null;});
+            Thread.sleep(180);
+            fx(()->{assertEquals(1.0,n.getScaleX());return null;});
+        } finally {fx(()->{motion.close();return null;});}
+    }
+    @Test void directorySelectionBarDoesNotMoveDuringMarquee() throws Exception {
+        fx(()->{
+            FxWorkspace app=new FxWorkspace();
+            java.lang.reflect.Field barField=FxWorkspace.class.getDeclaredField("selectionBar");
+            barField.setAccessible(true);HBox bar=(HBox)barField.get(app);bar.setVisible(false);bar.setManaged(false);
+            java.lang.reflect.Field dragging=FxWorkspace.class.getDeclaredField("marqueeDragging");dragging.setAccessible(true);
+            java.lang.reflect.Field tiles=FxWorkspace.class.getDeclaredField("tileMode");tiles.setAccessible(true);tiles.setBoolean(app,false);
+            java.lang.reflect.Field filesField=FxWorkspace.class.getDeclaredField("files");filesField.setAccessible(true);
+            @SuppressWarnings("unchecked") ListView<FxWorkspace.FileEntry> files=(ListView<FxWorkspace.FileEntry>)filesField.get(app);
+            files.getItems().setAll(new FxWorkspace.FileEntry(temp.resolve("a.txt"),false,5,0),new FxWorkspace.FileEntry(temp.resolve("b.txt"),false,5,0));
+            files.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
+            var motionField=FxWorkspace.class.getDeclaredField("animations");motionField.setAccessible(true);
+            MotionEngine motion=(MotionEngine)motionField.get(app);motion.configure(false,1);
+            var apply=FxWorkspace.class.getDeclaredMethod("applyListMarqueeSelection",Set.class);apply.setAccessible(true);
+            var finish=FxWorkspace.class.getDeclaredMethod("finishMarquee");finish.setAccessible(true);
+            dragging.setBoolean(app,true);
+            apply.invoke(app,Set.of(0,1));assertFalse(bar.isManaged(),"selection bar must not resize list while drawing");
+            finish.invoke(app);assertTrue(bar.isManaged(),"show summary on release");
+            dragging.setBoolean(app,true);apply.invoke(app,Set.of());assertTrue(bar.isManaged(),"keep summary layout while drawing");
+            finish.invoke(app);assertFalse(bar.isManaged());
+            motion.close();return null;
+        });
+    }
+    @Test void existingSmallMenuFitsItsRowsAndDoesNotMoveNeighbor() throws Exception {
+        fx(()->{
+            MotionEngine motion=new MotionEngine();motion.configure(false,1);
+            MenuButton menu=new MenuButton("Columns");
+            menu.getItems().setAll(new CheckMenuItem("Name"),new CheckMenuItem("Date"),new CheckMenuItem("Type"));
+            Button neighbor=new Button("Neighbor");
+            HBox row=new HBox(8,menu,neighbor);VBox root=new VBox(row);MorphMenuSkin.install(menu,()->THEME,motion);
+            Stage stage=display(root);
+            try {
+                double oldX=neighbor.localToScene(neighbor.getLayoutBounds()).getMinX();
+                menu.requestFocus();menu.show();root.applyCss();root.layout();
+                Region panel=(Region)root.lookup("#morph-dropdown-surface");
+                assertNotNull(panel);panel.applyCss();panel.layout();
+                Region items=(Region)panel.lookup(".morph-menu-items");assertNotNull(items);
+                ScrollPane scroll=(ScrollPane)panel.lookup(".morph-menu-scroll");
+                assertNotNull(scroll);assertEquals(3,items.getChildrenUnmodifiable().size());
+                assertTrue(scroll.getViewportBounds().getHeight()+1>=items.prefHeight(items.getWidth()),"three rows must fit");
+                assertTrue(panel.getHeight()-items.prefHeight(items.getWidth())<20,"no excessive empty space");
+                assertEquals(oldX,neighbor.localToScene(neighbor.getLayoutBounds()).getMinX(),.1);
+                menu.hide();assertNull(root.lookup("#morph-dropdown-surface"));
+            } finally {MorphSurface.closeAll(stage.getScene());stage.close();motion.close();}
+            return null;
+        });
+    }
+    private static AcademicView academic(MotionEngine motion){
+        return new AcademicView(motion,()->THEME,e->{throw new AssertionError(e);},id->{},p->{},page->{},d->{},r->{});
+    }
+    @SuppressWarnings("unchecked")
+    private static ComboBox<String> mode(AcademicView view){return (ComboBox<String>)view.calendar().lookup("#calendar-view");}
+    @Test void calendarPersistsViewPerWorkspaceAndAnimatesOnlyNavigation() throws Exception {
+        fx(()->{
+            Path first=temp.resolve("first"),second=temp.resolve("second");
+            java.nio.file.Files.createDirectories(first);java.nio.file.Files.createDirectories(second);
+            MotionEngine motion=new MotionEngine();AcademicView view=academic(motion);
+            view.attach(first,List.of(),true);VBox root=new VBox(view.calendar());Stage stage=display(root);
+            try {
+                assertEquals("Месяц",mode(view).getValue());
+                mode(view).setValue("Неделя");root.applyCss();root.layout();
+                assertEquals("Неделя",mode(view).getValue());
+                view.attach(second,List.of(),true);assertEquals("Месяц",mode(view).getValue());
+                view.attach(first,List.of(),true);assertEquals("Неделя",mode(view).getValue());
+                Button next=(Button)view.calendar().lookupAll(".button").stream().filter(n->n instanceof Button b&&"›".equals(b.getText())).findFirst().orElseThrow();
+                next.fire();Node firstGrid=view.calendar().lookup("#calendar-grid");assertTrue(firstGrid.getTranslateX()>0);
+                root.applyCss();root.layout();
+                Button previous=(Button)view.calendar().lookupAll(".button").stream().filter(n->n instanceof Button b&&"‹".equals(b.getText())).findFirst().orElseThrow();
+                previous.fire();Node newGrid=view.calendar().lookup("#calendar-grid");
+                assertNotSame(firstGrid,newGrid);assertEquals(0,firstGrid.getTranslateX());assertTrue(newGrid.getTranslateX()<0);
+                motion.configure(false,1);assertEquals(0,newGrid.getTranslateX());assertEquals(1,newGrid.getOpacity());
+                view.sync(List.of());assertEquals(0,view.calendar().lookup("#calendar-grid").getTranslateX());
+            } finally {view.close();stage.close();motion.close();}
+            return null;
+        });
+    }
+}

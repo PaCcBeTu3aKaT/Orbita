@@ -2,10 +2,10 @@ package workspace;
 
 import javafx.application.Platform;
 import javafx.geometry.*;
+import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.layout.*;
-import javafx.scene.shape.Rectangle;
 import java.nio.file.*;
 import java.util.*;
 import java.util.function.Consumer;
@@ -165,39 +165,19 @@ final class OrbitaFiles {
             }catch(Exception failure){Platform.runLater(()->{if(run==revision)list.setPlaceholder(new Label("Папка недоступна. Проверьте адрес или права доступа."));});}
         });
     }
-    /** Avoid repeated selection events while the pointer remains over the same rows. */
+    /** Kept for callers and tests; selection updates are shared with other views. */
     static void applySelection(MultipleSelectionModel<?> model,SortedSet<Integer> target){
-        var add=new TreeSet<>(target);
-        for(int index:List.copyOf(model.getSelectedIndices())){
-            if(!add.remove(index))model.clearSelection(index);
-        }
-        if(!add.isEmpty()){
-            int first=add.pollFirst();
-            model.selectIndices(first,add.stream().mapToInt(Integer::intValue).toArray());
-        }
+        RangeSelection.applySelection(model,target);
     }
 
     static StackPane selectionLayer(ListView<?> view){
-        Rectangle r=new Rectangle();r.setManaged(false);r.setMouseTransparent(true);r.setVisible(false);r.setStyle("-fx-fill:-jw-accent;-fx-opacity:.23;");
-        StackPane layer=new StackPane(view,r);layer.setMinSize(0,0);
-        Point2D[] origin={null};Set<Integer> before=new HashSet<>();
-        view.addEventFilter(MouseEvent.MOUSE_PRESSED,e->{
-            origin[0]=null;if(e.getButton()!=MouseButton.PRIMARY||view.getSelectionModel().getSelectionMode()!=SelectionMode.MULTIPLE)return;
-            for(var n=e.getPickResult().getIntersectedNode();n!=null&&n!=view;n=n.getParent())if(n instanceof ScrollBar)return;
-            before.clear();if(e.isShortcutDown())before.addAll(view.getSelectionModel().getSelectedIndices());
-            origin[0]=layer.sceneToLocal(e.getSceneX(),e.getSceneY());
+        StackPane layer=new StackPane(view);layer.setMinHeight(0);
+        RangeSelection.install(layer,view,view.getSelectionModel(),()->{
+            Map<Integer,Node> rows=new HashMap<>();
+            for(Node node:view.lookupAll(".list-cell"))
+                if(node instanceof ListCell<?> cell&&!cell.isEmpty()&&cell.isVisible())rows.put(cell.getIndex(),cell);
+            return rows;
         });
-        view.addEventFilter(MouseEvent.MOUSE_DRAGGED,e->{
-            if(origin[0]==null||!e.isPrimaryButtonDown())return;
-            var a=origin[0];var b=layer.sceneToLocal(e.getSceneX(),e.getSceneY());if(!r.isVisible()&&a.distance(b)<5)return;
-            double x=Math.clamp(b.getX(),0,layer.getWidth()),y=Math.clamp(b.getY(),0,layer.getHeight());
-            r.setX(Math.min(a.getX(),x));r.setY(Math.min(a.getY(),y));r.setWidth(Math.max(1,Math.abs(a.getX()-x)));r.setHeight(Math.abs(a.getY()-y));r.setVisible(true);
-            var model=view.getSelectionModel();var target=new TreeSet<>(before);
-            for(var n:view.lookupAll(".list-cell"))if(n instanceof ListCell<?> c&&!c.isEmpty()&&c.isVisible()&&layer.sceneToLocal(c.localToScene(c.getLayoutBounds())).intersects(r.getBoundsInParent()))target.add(c.getIndex());
-            applySelection(model,target);
-            e.consume();
-        });
-        view.addEventFilter(MouseEvent.MOUSE_RELEASED,e->{origin[0]=null;r.setVisible(false);});
         return layer;
     }
 }

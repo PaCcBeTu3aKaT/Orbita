@@ -11,6 +11,8 @@ import java.util.*;
 final class MotionEngine implements AutoCloseable {
  private final Map<Node,Timeline> active=new IdentityHashMap<>();
  private final Set<Node> disappearing=Collections.newSetFromMap(new IdentityHashMap<>());
+ private final Map<Node,ScaleTransition> hoverActive=new IdentityHashMap<>();
+ private final Set<Node> hoverScaled=Collections.newSetFromMap(new WeakHashMap<>());
  private boolean enabled=true;private double speed=1;
  void configure(boolean enabled,double speed){this.enabled=enabled;this.speed=Math.max(.5,Math.min(2,speed));if(!enabled)finishAll();}
  boolean enabled(){return enabled;}
@@ -20,9 +22,13 @@ final class MotionEngine implements AutoCloseable {
  void hover(Node n){
     javafx.animation.ScaleTransition t=new javafx.animation.ScaleTransition(time(115),n);
     n.hoverProperty().addListener((o,a,b)->{
-        t.stop();double scale=b&&enabled?1.018:1;
-        if(!enabled){n.setScaleX(1);n.setScaleY(1);return;}
-        t.setDuration(time(115));t.setToX(scale);t.setToY(scale);t.playFromStart();
+        t.stop();hoverActive.remove(n);
+        if(!enabled){hoverScaled.remove(n);n.setScaleX(1);n.setScaleY(1);return;}
+        double scale=b?1.018:1;
+        hoverScaled.add(n);hoverActive.put(n,t);
+        t.setDuration(time(115));t.setToX(scale);t.setToY(scale);
+        t.setOnFinished(e->{hoverActive.remove(n,t);if(!b)hoverScaled.remove(n);});
+        t.playFromStart();
     });
  }
  void folder(Node n,int direction){
@@ -41,7 +47,13 @@ final class MotionEngine implements AutoCloseable {
  boolean targetVisible(Node n){return n.isVisible()&&!disappearing.contains(n);}
  private void hide(Node n){n.setVisible(false);n.setManaged(false);n.setOpacity(1);n.setTranslateX(0);n.setTranslateY(0);}
  private void animate(Node n,double ms,double opacity,double x,double y,Runnable end){Timeline t=new Timeline(new KeyFrame(time(ms),new KeyValue(n.opacityProperty(),opacity,Interpolator.EASE_BOTH),new KeyValue(n.translateXProperty(),x,Interpolator.EASE_BOTH),new KeyValue(n.translateYProperty(),y,Interpolator.EASE_BOTH)));active.put(n,t);t.setOnFinished(e->{if(active.get(n)!=t)return;active.remove(n);disappearing.remove(n);end.run();});t.play();}
- void finishAll(){for(Node n:List.copyOf(active.keySet())){boolean hide=disappearing.contains(n);reset(n);if(hide)hide(n);}}
+ void finishAll(){
+    for(Node n:List.copyOf(active.keySet())){boolean hide=disappearing.contains(n);reset(n);if(hide)hide(n);}
+    for(ScaleTransition t:List.copyOf(hoverActive.values()))t.stop();
+    hoverActive.clear();
+    for(Node n:List.copyOf(hoverScaled)){if(!n.scaleXProperty().isBound())n.setScaleX(1);if(!n.scaleYProperty().isBound())n.setScaleY(1);}
+    hoverScaled.clear();
+ }
  int running(){return active.size();}
  String stylesheet(){String css=".button,.toggle-button,.menu-button,.combo-box,.list-cell,.menu-item,.file-tile,.root,.sidebar,.page,.window-header,.status,.selection-bar{transition-duration:0ms;}";return "data:text/css;base64,"+Base64.getEncoder().encodeToString(css.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
  @Override public void close(){finishAll();}
