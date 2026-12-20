@@ -11,6 +11,7 @@ final class WorkspaceStore {
     private final Properties index = new Properties();
     private final Path indexFile;
     private volatile Map<Path,String> tagSnapshot=Map.of();
+    private volatile Map<String,String> indexSnapshot=Map.of();
     private static final com.fasterxml.jackson.databind.ObjectMapper HOMEWORK_MAPPER=homeworkMapper();
     WorkspaceStore(Path root) throws IOException {
         this.root=root.toAbsolutePath().normalize();
@@ -53,7 +54,7 @@ final class WorkspaceStore {
             .limit(100).map(Map.Entry::getKey).toList();
     }
     Map<Path,String> tagsForListing(){return tagSnapshot;}
-    private void rebuildTagSnapshot(){Map<Path,String> tags=new HashMap<>();for(String k:index.stringPropertyNames())if(k.startsWith("tag.")){Path p=root.resolve(index.getProperty(k)).normalize();if(p.startsWith(root)&&!p.startsWith(root.resolve(".journal")))tags.put(p,index.getProperty("value."+k,""));}tagSnapshot=Map.copyOf(tags);}
+    private void rebuildTagSnapshot(){Map<Path,String> tags=new HashMap<>();for(String k:index.stringPropertyNames())if(k.startsWith("tag.")){Path p=root.resolve(index.getProperty(k)).normalize();if(p.startsWith(root)&&!p.startsWith(root.resolve(".journal")))tags.put(p,index.getProperty("value."+k,""));}tagSnapshot=Map.copyOf(tags);Map<String,String> snapshot=new HashMap<>();for(String k:index.stringPropertyNames())snapshot.put(k,index.getProperty(k));indexSnapshot=Map.copyOf(snapshot);}
     synchronized void save() throws IOException {
         Path temp=Files.createTempFile(indexFile.getParent(),"index-",".part");
         try {try(var out=Files.newOutputStream(temp)){index.store(out,"Орбита");}
@@ -62,12 +63,16 @@ final class WorkspaceStore {
         } finally {Files.deleteIfExists(temp);}
         rebuildTagSnapshot();
     }
-    synchronized Path known(String key) {
-        String s=index.getProperty(key); if(s==null)return null;
+    synchronized Path known(String key) {return validateKnown(index.getProperty(key));}
+    private Path validateKnown(String s) {
+        if(s==null)return null;
         Path p=root.resolve(s).normalize();
         try { return p.startsWith(root)&&Files.exists(p,LinkOption.NOFOLLOW_LINKS)&&!Files.isSymbolicLink(p)&&p.toRealPath().startsWith(root.toRealPath())?p:null; }
         catch(IOException e){return null;}
     }
+    Map<Path,String> marksForDisplay(String kind){var snapshot=indexSnapshot;Map<Path,String> out=new LinkedHashMap<>();for(var e:snapshot.entrySet())if(e.getKey().startsWith(kind+".")){Path p=validateKnown(e.getValue());if(p!=null)out.put(p,snapshot.getOrDefault("value."+e.getKey(),""));}return out;}
+    Path attachmentForDisplay(Homework task,Homework.Attachment attachment,boolean mine){return validateKnown(indexSnapshot.get("attachment."+Disk.key(task.id()+"|"+task.subject()+"|"+mine+"|"+attachment.url())));}
+    List<Path> boundPathsForDisplay(String taskId){var snapshot=indexSnapshot;List<Path> result=new ArrayList<>();for(var e:snapshot.entrySet())if(e.getKey().startsWith("bindingId.")&&taskId.equals(e.getValue())){String value=snapshot.get("binding."+e.getKey().substring(10));if(value!=null){Path path=root.resolve(value).normalize();if(path.startsWith(root)&&!path.startsWith(root.resolve(".journal")))result.add(path);}}return List.copyOf(result);}
     synchronized List<Path> boundPaths(String taskId){List<Path> result=new ArrayList<>();for(String k:index.stringPropertyNames())if(k.startsWith("bindingId.")&&taskId.equals(index.getProperty(k))){String value=index.getProperty("binding."+k.substring(10));if(value!=null){Path path=root.resolve(value).normalize();if(path.startsWith(root)&&!path.startsWith(root.resolve(".journal")))result.add(path);}}return List.copyOf(result);}
     synchronized void bind(Path path,Homework task) throws IOException {
         indexBinding(path,task);

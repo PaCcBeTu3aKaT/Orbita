@@ -718,3 +718,16 @@ tasks.register('portableWindows', Zip) {
         }
     }
 }
+
+tasks.register('latencySoakSmoke', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'workspace.LatencySoakSmoke'
+    def home = layout.buildDirectory.dir('latency-soak-home')
+    doFirst { delete(home.get().asFile); home.get().asFile.mkdirs() }
+    systemProperty 'user.home', home.get().asFile.absolutePath
+    systemProperty 'java.util.prefs.userRoot', home.get().asFile.absolutePath
+    systemProperty 'jw.demo', 'true'
+    systemProperty 'jw.soak.seconds', providers.gradleProperty('soakSeconds').getOrElse('120')
+    jvmArgs '-Xms64m', '-Xmx512m'
+}

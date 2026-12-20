@@ -33,7 +33,7 @@ final class AcademicStore {
         Note details(String folder,List<NoteAssets.Asset> files,String link,String event,String repo){return new Note(id,title,body,subject,taskId,icon,pinned,Instant.now().toString(),folder,files,link,event,repo,rich);}
         Note copy(String newId,String title){return new Note(newId,title,body,subject,taskId,icon,false,Instant.now().toString(),folder,attachments,linkedFile,eventId,repository,rich);}
     }
-    record State(List<Event> events,List<Note> notes,List<String> delivered){State{delivered=delivered==null?List.of():List.copyOf(delivered);}}
+    record State(List<Event> events,List<Note> notes,List<String> delivered){State{events=List.copyOf(events);notes=List.copyOf(notes);delivered=delivered==null?List.of():List.copyOf(delivered);}}
     private static final ObjectMapper JSON=new ObjectMapper();
     private static final Map<Path,AcademicStore> OPEN=new HashMap<>();
     static synchronized AcademicStore open(Path root)throws IOException{
@@ -41,15 +41,15 @@ final class AcademicStore {
         AcademicStore result=new AcademicStore(key);OPEN.put(key,result);return result;
     }
     static synchronized void forget(Path root){OPEN.remove(root.toAbsolutePath().normalize());}
-    private final Path file; private State state;
+    private final Path file; private volatile State state;
     AcademicStore(Path root)throws IOException{
         Path dir=root.resolve(".journal");Files.createDirectories(dir);if(Files.isSymbolicLink(dir))throw new IOException("Недопустимый служебный каталог");
         file=dir.resolve("academic.json");if(Files.isSymbolicLink(file))throw new IOException("Недопустимый файл данных");
         state=Files.exists(file)?JSON.readValue(file.toFile(),State.class):new State(List.of(),List.of(),List.of());
         if(state.events()==null||state.notes()==null)throw new IOException("Некорректные данные планировщика");
     }
-    synchronized List<Event> events(){return List.copyOf(state.events());}
-    synchronized List<Note> notes(){return List.copyOf(state.notes());}
+    List<Event> events(){return state.events();}
+    List<Note> notes(){return state.notes();}
     synchronized void sync(List<Homework> tasks)throws IOException{
         Map<String,Event> next=new LinkedHashMap<>();for(Event e:state.events())next.put(e.id(),e);
         for(Homework h:tasks){if(h.due()==null||h.id()==null||h.status()==ru.javajournal.core.model.HomeworkStatus.deleted)continue;String id="official:"+h.id();Event old=next.get(id);
@@ -107,6 +107,6 @@ final class AcademicStore {
     }
     synchronized Note editNote(String id,String title,String body,String subject,String task,String icon,boolean pinned,String rich)throws IOException{var old=state.notes().stream().filter(n->n.id().equals(id)).findFirst().orElseThrow();if(old.title().equals(title)&&old.body().equals(body)&&old.subject().equals(subject)&&old.taskId().equals(task)&&old.icon().equals(icon)&&old.pinned()==pinned&&old.rich().equals(rich))return old;var n=old.formatted(title,body,subject,task,icon,pinned,rich);put(n);return n;}
     private static Integer cachedGrade(Event e){try{if(e.status().startsWith("Проверено · "))return Integer.valueOf(e.status().substring(12));if(e.status().matches("Проверено \\([0-9]+\\)"))return Integer.valueOf(e.status().substring(11,e.status().length()-1));}catch(NumberFormatException ignored){}return null;}
-    synchronized List<Homework> cachedHomework(){return state.events().stream().filter(Event::official).map(e->new Homework(e.taskId(),e.subject(),e.title(),e.description(),e.day(),"",Arrays.stream(ru.javajournal.core.model.HomeworkStatus.values()).filter(s->s.label().equals(e.status())||s==ru.javajournal.core.model.HomeworkStatus.review&&e.status().equals("Сдано")||s==ru.javajournal.core.model.HomeworkStatus.done&&e.status().startsWith("Проверено")).findFirst().orElse(ru.javajournal.core.model.HomeworkStatus.pending),cachedGrade(e),"")).toList();}
+    List<Homework> cachedHomework(){return state.events().stream().filter(Event::official).map(e->new Homework(e.taskId(),e.subject(),e.title(),e.description(),e.day(),"",Arrays.stream(ru.javajournal.core.model.HomeworkStatus.values()).filter(s->s.label().equals(e.status())||s==ru.javajournal.core.model.HomeworkStatus.review&&e.status().equals("Сдано")||s==ru.javajournal.core.model.HomeworkStatus.done&&e.status().startsWith("Проверено")).findFirst().orElse(ru.javajournal.core.model.HomeworkStatus.pending),cachedGrade(e),"")).toList();}
     private void save(State next)throws IOException{if(next.equals(state))return;Path tmp=Files.createTempFile(file.getParent(),"academic-",".part");try{JSON.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(),next);try{Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException e){Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);}State before=state;state=next;Path root=file.getParent().getParent();for(Note n:next.notes())if(!before.notes().contains(n))ChangeJournal.add(root,"Заметка изменена",n.title());for(Note n:before.notes())if(next.notes().stream().noneMatch(x->x.id().equals(n.id())))ChangeJournal.add(root,"Заметка удалена",n.title());for(Event e:next.events())if(!e.official()&&!before.events().contains(e))ChangeJournal.add(root,"Событие изменено",e.title());for(Event e:before.events())if(!e.official()&&next.events().stream().noneMatch(x->x.id().equals(e.id())))ChangeJournal.add(root,"Событие удалено",e.title());}finally{Files.deleteIfExists(tmp);}}
 }
