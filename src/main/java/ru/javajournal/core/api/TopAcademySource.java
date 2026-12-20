@@ -614,6 +614,9 @@ public final class TopAcademySource implements JournalSource {
             if(prepared.path()!=null)body.addFormDataPart("file",prepared.filename(),RequestBody.create(prepared.path().toFile(),MediaType.parse("application/octet-stream")));
             JsonNode created;
             try {created=transport.execute(baseRequest(baseUrl+"/homework/operations/create").header("Authorization","Bearer "+token).post(body.build()).build());}
+            // An explicit authentication/access rejection is different from a lost response.
+            // Never resend the create POST here, including after a session renewal.
+            catch(AuthException | AccessDeniedException rejected){throw rejected;}
             catch(IOException e){throw new IOException("Отправка не подтверждена. Синхронизируйте задания перед повтором. "+e.getMessage(),e);}
             String id=text(pick(created,"id"));if(id.isBlank())id=text(pick(pick(created,"data"),"id"));
             if(id.isBlank())throw new IOException("Сервер не подтвердил ID. Проверьте статус перед повторной отправкой.");

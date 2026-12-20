@@ -468,21 +468,34 @@ public final class FxWorkspace extends Application {
         VBox feedbackContent=new VBox(10,row(localizedLabel("Часы",null),hours,localizedLabel("Минуты",null),minutes),ratingQuestion,stars,chips,commentBlock);
         ResponsiveTaskDetail submissionBody=new ResponsiveTaskDetail(content,feedbackContent);submissionBody.setId("submission-responsive");ScrollPane submissionScroll=new ScrollPane(submissionBody);submissionScroll.setFitToWidth(true);submissionScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);submissionScroll.setPrefViewportHeight(620);d.getDialogPane().setContent(submissionScroll);d.getDialogPane().setPrefWidth(590);
         ButtonType send=new ButtonType(UiLanguage.text("Отправить"),ButtonBar.ButtonData.OK_DONE);d.getDialogPane().getButtonTypes().addAll(send,ButtonType.CANCEL);
-        var draft=new java.util.concurrent.atomic.AtomicReference<ru.javajournal.core.service.WorkSubmission.Form>();d.getDialogPane().lookupButton(send).addEventFilter(javafx.event.ActionEvent.ACTION,e->{try{if(store!=ws)throw new IllegalStateException("Профиль изменился");var currentTask=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);var decision=SubmissionAccess.assess(currentTask,source!=null,busy);if(!decision.enabled())throw new IllegalStateException(decision.explanation());if(rating.get()==0)throw new IllegalArgumentException("Выберите оценку задания");draft.set(new ru.javajournal.core.service.WorkSubmission.Form(h.id(),h.type(),List.copyOf(files.getItems()),answer.getText(),Integer.parseInt(hours.getText()),Integer.parseInt(minutes.getText()),rating.get(),List.copyOf(tags),comment.getText()));if(!confirm("Отправить работу",(currentTask.status()==HomeworkStatus.deleted?decision.explanation()+"\n\n":"")+"Отправить выбранные файлы и ответ в Академию ТОП?"))e.consume();}catch(RuntimeException ex){error(ex);e.consume();}});
-        d.setOnHidden(event->{submissionWindows.remove(h.id());boolean sending=d.getResult()==send&&draft.get()!=null;var savedDraft=new SubmissionDrafts.Draft(files.getItems().stream().map(Path::toString).toList(),answer.getText(),hours.getText(),minutes.getText(),rating.get(),List.copyOf(tags),comment.getText(),saved.uncertain());try{drafts.save(h.id(),savedDraft);}catch(IOException ex){error(ex);return;}if(!sending)return;var src=source;
+        var draft=new java.util.concurrent.atomic.AtomicReference<ru.javajournal.core.service.WorkSubmission.Form>();d.getDialogPane().lookupButton(send).addEventFilter(javafx.event.ActionEvent.ACTION,e->{try{if(store!=ws)throw new IllegalStateException("Профиль изменился");var currentTask=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);var decision=SubmissionAccess.assess(currentTask,source!=null,busy);if(!decision.enabled())throw new IllegalStateException(decision.explanation());if(AcademyPoll.running(ws.root))throw new IllegalStateException("Дождитесь обновления заданий");if(rating.get()==0)throw new IllegalArgumentException("Выберите оценку задания");var duration=ru.javajournal.core.service.WorkSubmission.parseDuration(hours.getText(),minutes.getText());draft.set(new ru.javajournal.core.service.WorkSubmission.Form(h.id(),h.type(),List.copyOf(files.getItems()),answer.getText(),duration.hours(),duration.minutes(),rating.get(),List.copyOf(tags),comment.getText()));if(!confirm("Отправить работу",(currentTask.status()==HomeworkStatus.deleted?decision.explanation()+"\n\n":"")+"Отправить выбранные файлы и ответ в Академию ТОП?"))e.consume();}catch(RuntimeException ex){error(ex);e.consume();}});
+        d.setOnHidden(event->{submissionWindows.remove(h.id());boolean sending=d.getResult()==send&&draft.get()!=null;var savedDraft=new SubmissionDrafts.Draft(files.getItems().stream().map(Path::toString).toList(),answer.getText(),hours.getText(),minutes.getText(),rating.get(),List.copyOf(tags),comment.getText(),saved.uncertain());try{drafts.save(h.id(),savedDraft);}catch(IOException ex){error(ex);return;}if(!sending)return;
+        // The confirmation dialog runs an event loop: a background sync can start
+        // or change the current task/session while it is displayed.
+        if(store!=ws||AcademyPoll.running(ws.root)||busy){showNotice("Черновик сохранён. Дождитесь завершения операции и повторите отправку.");return;}
+        var currentTask=all.stream().filter(x->x.id().equals(h.id())).findFirst().orElse(null);
+        var decision=SubmissionAccess.assess(currentTask,source!=null,false);
+        if(!decision.enabled()){showNotice(decision.explanation());return;}
+        var src=source;
         retryChecked.remove(h.id());List<Homework> beforeSend=List.copyOf(all);
         work("Отправка работы…",()->{
             var form=draft.get();
             try(var prepared=ru.javajournal.core.service.WorkSubmission.prepare(form)){
                 var attempt=SubmissionHistory.capture(ws.root,form,prepared);
-                drafts.save(h.id(),new SubmissionDrafts.Draft(savedDraft.files(),savedDraft.answer(),savedDraft.hours(),savedDraft.minutes(),savedDraft.rating(),savedDraft.tags(),savedDraft.comment(),true));
-                var result=src.submitPrepared(form,prepared);
+                var result=drafts.send(h.id(),savedDraft,()->src.submitPrepared(form,prepared));
                 var updated=beforeSend.stream().map(a->!a.id().equals(h.id())?a:new Homework(a.id(),a.subject(),a.title(),a.description(),a.due(),a.teacher(),HomeworkStatus.review,a.grade(),a.teacherComment(),a.teacherFileUrl(),a.studentFileUrl(),a.teacherFileName(),a.studentFileName(),a.studentAnswer(),a.type(),a.teacherFiles(),a.studentFiles())).toList();
                 boolean durable=true;
                 try{attempt.accepted(result);ws.saveHomework(updated);drafts.remove(h.id());}catch(IOException ex){durable=false;}
                 return new SubmissionOutcome(result,updated,durable);
             }
-        },outcome->{var result=outcome.result();all.clear();all.addAll(outcome.tasks());if(academic!=null)academic.sync(all);fillSubjects();ChangeJournal.add(ws.root,"Работа отправлена",h.id());String message="Работа принята сервером: "+result.submissionId()+(result.reviewSaved()?"":". Отзыв не сохранён. Не отправляйте работу повторно.")+(outcome.durable()?"":". Не удалось завершить локальную запись. Не отправляйте повторно; проверьте статус в Академии.");Alert a=new Alert(Alert.AlertType.INFORMATION,message,ButtonType.OK);styleDialog(a);a.setHeaderText(null);a.showAndWait();javafx.application.Platform.runLater(this::sync);});
+        },outcome->{var result=outcome.result();all.clear();all.addAll(outcome.tasks());if(academic!=null)academic.sync(all);fillSubjects();ChangeJournal.add(ws.root,"Работа отправлена",h.id());String message="Работа принята сервером: "+result.submissionId()+(result.reviewSaved()?"":". Отзыв не сохранён. Не отправляйте работу повторно.")+(outcome.durable()?"":". Не удалось завершить локальную запись. Не отправляйте повторно; проверьте статус в Академии.");Alert a=new Alert(Alert.AlertType.INFORMATION,message,ButtonType.OK);styleDialog(a);a.setHeaderText(null);a.showAndWait();javafx.application.Platform.runLater(this::sync);},ex->{
+            if(ex instanceof TopAcademySource.AuthException){
+                showNotice("Сессия Академии истекла. Черновик сохранён; обновляем соединение. После обновления можно отправить работу снова.");
+                Platform.runLater(this::sync);
+            }else if(ex instanceof TopAcademySource.AccessDeniedException){
+                showNotice("Академия отклонила отправку. Черновик сохранён. Проверьте доступ к заданию.");
+            }else error(ex);
+        });
         });submissionWindows.put(h.id(),d);d.show();
     }
 

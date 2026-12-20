@@ -40,6 +40,26 @@ class SubmissionTransportTest {
             assertThrows(IOException.class,()->TopAcademySource.submitPrepared(form,prepared,"test-token",request->{calls.incrementAndGet();return json.createObjectNode();}));assertEquals(2,calls.get());
         }
     }
+    @Test void explicitCreateRejectionIsNotAnUnknownResultAndNeverResends()throws Exception{
+        var form=form();var calls=new AtomicInteger();
+        try(var prepared=WorkSubmission.prepare(form)){
+            var expired=new TopAcademySource.AuthException("HTTP 401");
+            assertSame(expired,assertThrows(TopAcademySource.AuthException.class,()->TopAcademySource.submitPrepared(form,prepared,"test-token",request->{calls.incrementAndGet();throw expired;})));
+            var denied=new TopAcademySource.AccessDeniedException("HTTP 403");
+            assertSame(denied,assertThrows(TopAcademySource.AccessDeniedException.class,()->TopAcademySource.submitPrepared(form,prepared,"test-token",request->{calls.incrementAndGet();throw denied;})));
+            assertEquals(2,calls.get());
+        }
+    }
+    @Test void expiredSessionDuringFeedbackDoesNotUndoAcceptedCreate()throws Exception{
+        var calls=new AtomicInteger();var form=form();
+        try(var prepared=WorkSubmission.prepare(form)){
+            var result=TopAcademySource.submitPrepared(form,prepared,"test-token",request->{
+                if(calls.incrementAndGet()==1)return json.readTree("{\"id\":123}");
+                throw new TopAcademySource.AuthException("HTTP 401");
+            });
+            assertEquals("123",result.submissionId());assertFalse(result.reviewSaved());assertEquals(2,calls.get());
+        }
+    }
     @Test void returnedStatusOverridesOldGrade()throws Exception{
         var node=json.readTree("{\"id\":42,\"status\":1,\"status_name\":\"Возвращено на доработку\",\"mark\":3}");
         assertEquals(HomeworkStatus.returned,TopAcademySource.parseHomework(node,1,"42").status());

@@ -20,6 +20,16 @@ public final class WorkSubmission {
             if(files.isEmpty()&&answer.isBlank())throw new IllegalArgumentException("Добавьте файл или ответ");
         }
     }
+    /** The two fields are intentionally empty for a new draft; no duration is guessed. */
+    public record Duration(int hours,int minutes) {}
+    public static Duration parseDuration(String hours,String minutes) {
+        if(hours==null||minutes==null||!hours.matches("[0-9]{1,2}")||!minutes.matches("[0-9]{1,2}"))
+            throw new IllegalArgumentException("Укажите часы и минуты выполнения (введите 0, если часов или минут не было)");
+        int h=Integer.parseInt(hours),m=Integer.parseInt(minutes);
+        if(m>59)throw new IllegalArgumentException("Минуты должны быть от 00 до 59");
+        if(h==0&&m==0)throw new IllegalArgumentException("Время выполнения должно быть больше нуля");
+        return new Duration(h,m);
+    }
     public record Result(String submissionId,boolean reviewSaved){}
     public record Prepared(Path path,String filename) implements AutoCloseable {public void close(){if(path!=null)try{Files.deleteIfExists(path);}catch(IOException e){path.toFile().deleteOnExit();System.getLogger(WorkSubmission.class.getName()).log(System.Logger.Level.WARNING,"Не удалось удалить временный файл отправки");}}}
     public static Prepared prepare(Form form)throws IOException {
