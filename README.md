@@ -38,7 +38,9 @@ Linux и macOS: `./gradlew run`; тесты: `./gradlew test`. Укажите `J
 
 Для входа Google/Диска через свою desktop-регистрацию укажите одновременно `ORBITA_GOOGLE_CLIENT_ID` и `ORBITA_GOOGLE_CLIENT_SECRET` в окружении. Для Яндекс ID используйте `ORBITA_YANDEX_CLIENT_ID` и при необходимости `ORBITA_YANDEX_CLIENT_SECRET`. Отдельные регистрации Диска можно указать с префиксами `ORBITA_GOOGLE_DRIVE_` и `ORBITA_YANDEX_DRIVE_`.
 
-Google: Desktop app, Drive API и scopes `openid profile email`, `https://www.googleapis.com/auth/drive`. Callback: `http://127.0.0.1:<свободный порт>/orbita/oauth`. Яндекс: callback `http://127.0.0.1:53682/orbita/oauth`, PKCE. Не добавляйте секреты, токены и профили пользователей в коммиты.
+Google: Desktop app, Drive API и scopes `openid profile email`, `https://www.googleapis.com/auth/drive`. Callback: `http://127.0.0.1:<свободный порт>/orbita/oauth`. Яндекс: callback `http://127.0.0.1:53682/orbita/oauth`, PKCE. Для подключения Диска в регистрации Яндекс OAuth должны быть разрешены `login:info`, `login:email`, `cloud_api:disk.read`, `cloud_api:disk.write`, `cloud_api:disk.info`. Смена Client Secret не исправляет `invalid_scope`. Для первого входа с PKCE секрет Яндекса не нужен; если сервер требует его при обновлении токена, потребуется повторный вход. Не добавляйте секреты, токены и профили пользователей в коммиты.
+
+Архив исходников (Code → Download ZIP) и готовый дистрибутив — разные вещи. Яндекс ID использует встроенный публичный Client ID уже при запуске исходников. Для Google в исходниках требуется настройка desktop-регистрации разработчика; в готовый дистрибутив она включается при сборке.
 
 ## Integration Settings Fix
 

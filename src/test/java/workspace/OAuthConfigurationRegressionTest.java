@@ -9,6 +9,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OAuthConfigurationRegressionTest {
     @TempDir Path temp;
+    @Test void yandexPkceSignInDoesNotDependOnRotatedSecret(){
+        var code=java.util.Map.of("grant_type","authorization_code","code","fixture-code","code_verifier","fixture-verifier");
+        var yandex=new CloudOAuth.Config(CloudOAuth.Provider.YANDEX,CloudOAuth.Purpose.DRIVE,"fixture-yandex","obsolete-secret",53682);
+        var google=new CloudOAuth.Config(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.DRIVE,"fixture-google","google-secret",0);
+        for(var cfg:java.util.List.of(yandex,new CloudOAuth.Config(CloudOAuth.Provider.YANDEX,CloudOAuth.Purpose.IDENTITY,"fixture-yandex","",53682))){
+            var yandexForm=CloudOAuth.tokenForm(cfg,code);
+            assertTrue(java.util.stream.IntStream.range(0,yandexForm.size()).noneMatch(i->yandexForm.name(i).equals("client_secret")));
+            assertTrue(java.util.stream.IntStream.range(0,yandexForm.size()).anyMatch(i->yandexForm.name(i).equals("code_verifier")));
+        }
+        var googleForm=CloudOAuth.tokenForm(google,code);
+        assertTrue(java.util.stream.IntStream.range(0,googleForm.size()).anyMatch(i->googleForm.name(i).equals("client_secret")));
+        var refresh=CloudOAuth.tokenForm(yandex,java.util.Map.of("grant_type","refresh_token","refresh_token","fixture-refresh"));
+        assertTrue(java.util.stream.IntStream.range(0,refresh.size()).anyMatch(i->refresh.name(i).equals("client_secret")));
+    }
     @Test void registrationIsScopedToTheInstalledClientAndDoesNotSaveAccountData()throws Exception{
         var path=temp.resolve("desktop.dpapi");
         var props=new java.util.Properties();

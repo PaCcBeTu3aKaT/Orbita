@@ -129,9 +129,9 @@ final class CloudOAuth {
  static Token refresh(Config c,Token old)throws IOException{if(old.refresh.isBlank())throw new IOException("Подключите аккаунт повторно");return token(c,Map.of("grant_type","refresh_token","refresh_token",old.refresh),old.refresh);}
  private static Token token(Config c,Map<String,String> values,String fallback)throws IOException{
   if(!c.configured())throw new IOException(c.configurationMessage());
-  FormBody.Builder form=new FormBody.Builder();values.forEach(form::add);form.add("client_id",c.clientId);if(!c.clientSecret.isBlank())form.add("client_secret",c.clientSecret);
+  FormBody form=tokenForm(c,values);
   String endpoint=c.provider==Provider.GOOGLE?"https://oauth2.googleapis.com/token":"https://oauth.yandex.ru/token";
-  Request request=new Request.Builder().url(endpoint).post(form.build()).build();
+  Request request=new Request.Builder().url(endpoint).post(form).build();
   Call call=HTTP.newCall(request);DownloadCenter.stream(call::cancel);
   JsonNode j;
   try(Response r=call.execute()){
@@ -144,6 +144,15 @@ final class CloudOAuth {
   }
   String access=j.path("access_token").asText("");if(access.isBlank())throw new IOException("OAuth: не получен токен");
   return new Token(access,j.path("refresh_token").asText(fallback),System.currentTimeMillis()+Math.clamp(j.path("expires_in").asLong(3600),60,31536000)*1000,j.path("scope").asText(c.scope()));
+ }
+ /** Yandex supports public desktop clients with PKCE. A rotated secret must not
+  * prevent a new sign-in. Keep the optional secret for refresh requests only. */
+ static FormBody tokenForm(Config c,Map<String,String> values){
+  FormBody.Builder form=new FormBody.Builder();values.forEach(form::add);form.add("client_id",c.clientId);
+  boolean publicYandexCode=c.provider==Provider.YANDEX&&"authorization_code".equals(values.get("grant_type"))
+      &&!values.getOrDefault("code_verifier","").isBlank();
+  if(!publicYandexCode&&!c.clientSecret.isBlank())form.add("client_secret",c.clientSecret);
+  return form.build();
  }
  static final class TokenFailure extends IOException{TokenFailure(String message){super(message);}}
  static TokenFailure tokenFailure(Provider provider,int status,String code){
