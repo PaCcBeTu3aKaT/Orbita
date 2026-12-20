@@ -63,13 +63,52 @@ final class MorphMenuSkin extends SkinBase<MenuButton> {
         double height=Math.ceil(items.prefHeight(Math.max(1,width-6)))+6;
         surface.fitContent(width,height);scroll.setVvalue(0);
     }
-    private void surfaceClose(){surface.close();}
+    private final List<MenuItem> observed=new ArrayList<>();
+    private Menu observedParent;
+    private final ChangeListener<Object> rowChanged=(o,a,b)->refreshRows();
+    private final ListChangeListener<MenuItem> nestedChanged=c->refreshRows();
+    private void refreshRows(){
+        if(!menu.isShowing())return;
+        Menu parent=parents.peekLast();
+        Node focus=items.getScene()==null?null:items.getScene().getFocusOwner();
+        boolean within=items.getChildren().contains(focus);
+        Object previous=within?focus.getUserData():null;
+        render(parent==null?menu.getItems():parent.getItems(),parent);
+        measure();
+        if(within){
+            var rows=enabledRows();
+            for(int i=0;i<rows.size();i++)if(rows.get(i).getUserData()==previous){focusRow(i);return;}
+            if(rows.isEmpty())menu.requestFocus();else focusRow(0);
+        }
+    }
+    private void unobserve(){
+        if(observedParent!=null)observedParent.getItems().removeListener(nestedChanged);
+        observedParent=null;
+        for(var item:observed){
+            item.visibleProperty().removeListener(rowChanged);
+            item.textProperty().removeListener(rowChanged);
+        }
+        observed.clear();
+    }
+    private void surfaceClose(){unobserve();surface.close();}
     private void back(){parents.pollLast();Menu p=parents.peekLast();render(p==null?menu.getItems():p.getItems(),p);measure();}
     private void render(List<MenuItem> source,Menu parent){
+        unobserve();observedParent=parent;
+        if(parent!=null)parent.getItems().addListener(nestedChanged);
+        for(var item:source){
+            observed.add(item);
+            item.visibleProperty().addListener(rowChanged);
+            item.textProperty().addListener(rowChanged);
+        }
         for(Node n:items.getChildren())if(n instanceof Button b){b.graphicProperty().unbind();b.setGraphic(null);b.disableProperty().unbind();}
         items.getChildren().clear();
         if(parent!=null){Button back=new Button("‹ "+UiLanguage.text("Назад"));back.getStyleClass().add("morph-menu-entry");back.setMaxWidth(Double.MAX_VALUE);back.setOnAction(e->{back();focusRow(0);});items.getChildren().add(back);}
-        for(MenuItem item:source){if(!item.isVisible())continue;if(item instanceof SeparatorMenuItem){items.getChildren().add(new Separator());continue;}
+        boolean separator=false,hasRow=false;
+        for(MenuItem item:source){
+            if(!item.isVisible())continue;
+            if(item instanceof SeparatorMenuItem){separator=hasRow;continue;}
+            if(separator)items.getChildren().add(new Separator());
+            separator=false;hasRow=true;
             Button b=new Button(Objects.toString(item.getText(),"")+(item instanceof Menu?"  ›":""));b.setUserData(item);
             if(item instanceof CheckMenuItem||item instanceof RadioMenuItem){
                 boolean checked=item instanceof CheckMenuItem c?c.isSelected():((RadioMenuItem)item).isSelected();
@@ -83,6 +122,6 @@ final class MorphMenuSkin extends SkinBase<MenuButton> {
     @Override protected double computePrefWidth(double h,double top,double right,double bottom,double left){return left+right+header.prefWidth(h);}
     @Override protected double computePrefHeight(double w,double top,double right,double bottom,double left){return top+bottom+Math.max(28,header.prefHeight(w));}
     @Override protected double computeMinWidth(double h,double top,double right,double bottom,double left){return left+right+Math.min(36,header.prefWidth(h));}
-    @Override public void dispose(){surface.finish();menu.showingProperty().removeListener(showing);menu.getItems().removeListener(changed);menu.removeEventFilter(MouseEvent.MOUSE_CLICKED,click);menu.removeEventFilter(KeyEvent.KEY_PRESSED,keyboard);caption.textProperty().unbind();caption.graphicProperty().unbind();caption.contentDisplayProperty().unbind();caption.graphicTextGapProperty().unbind();super.dispose();}
+    @Override public void dispose(){unobserve();surface.finish();menu.showingProperty().removeListener(showing);menu.getItems().removeListener(changed);menu.removeEventFilter(MouseEvent.MOUSE_CLICKED,click);menu.removeEventFilter(KeyEvent.KEY_PRESSED,keyboard);caption.textProperty().unbind();caption.graphicProperty().unbind();caption.contentDisplayProperty().unbind();caption.graphicTextGapProperty().unbind();super.dispose();}
     static void install(MenuButton menu,Supplier<Theme> theme,MotionEngine motion){if(!(menu.getSkin() instanceof MorphMenuSkin))menu.setSkin(new MorphMenuSkin(menu,theme,motion));}
 }

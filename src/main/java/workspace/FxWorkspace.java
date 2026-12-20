@@ -1166,6 +1166,7 @@ public final class FxWorkspace extends Application {
         if(!driveTabs.containsKey(p)){
             var view=new CloudExplorer(drive,stage,()->store==ws&&cloudDrives.get(p)==drive,this::error,()->new ArrayList<FileProvider>(cloudDrives.values()));
             view.configure(this::styleDialog,ws.root,path->previewPath(path,"",true));
+            view.animations(animations);
             view.appearance(()->theme,()->colorIcons,()->animations.enabled(),()->tileScale);view.initialMode(tileMode);
             view.setId("cloud-"+p.name());view.setMinHeight(0);VBox.setVgrow(view,Priority.ALWAYS);
             showDrive(p);

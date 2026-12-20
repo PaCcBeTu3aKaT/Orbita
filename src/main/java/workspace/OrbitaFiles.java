@@ -50,7 +50,9 @@ final class OrbitaFiles {
         catch(InvalidPathException ex){return null;}
     }
 
-    private final Deque<Path> back=new ArrayDeque<>(),forward=new ArrayDeque<>();
+    private record Location(Path directory,boolean recent) {}
+    private Location location;
+    private final Deque<Location> back=new ArrayDeque<>(),forward=new ArrayDeque<>();
     private final Button previous=new Button("",Icons.icon("chevron-left")),next=new Button("",Icons.icon("chevron-right")),up=new Button("",Icons.icon("chevron-up"));
     private List<Entry> entries=List.of();
     private Path folder;
@@ -79,10 +81,12 @@ final class OrbitaFiles {
             else if(e.isShortcutDown()&&e.getCode()==KeyCode.A){list.getSelectionModel().selectAll();e.consume();}
         });
         search.setPromptText("Поиск в папке");search.setPrefColumnCount(14);search.textProperty().addListener((o,a,b)->filter());
-        address.setOnAction(e->{try{open(Path.of(address.getText()));}catch(InvalidPathException ex){status.setText("Проверьте адрес папки");}});
+        address.setOnAction(e->{try{String value=address.getText().strip();
+            if(value.isEmpty()||location.recent()&&value.equals("Недавние"))return;
+            open(folder.resolve(value));}catch(InvalidPathException ex){status.setText("Проверьте адрес папки");}});
         HBox.setHgrow(address,Priority.ALWAYS);address.setMinWidth(80);
-        previous.setOnAction(e->{if(!back.isEmpty()){forward.push(folder);load(back.pop());}});
-        next.setOnAction(e->{if(!forward.isEmpty()){back.push(folder);load(forward.pop());}});
+        previous.setOnAction(e->{if(!back.isEmpty()){forward.push(location);load(back.pop());}});
+        next.setOnAction(e->{if(!forward.isEmpty()){back.push(location);load(forward.pop());}});
         up.setOnAction(e->{if(folder!=null)open(folder.getParent());});
         var places=new VBox(5);places.setPrefWidth(175);places.setMinWidth(120);
         var home=Path.of(System.getProperty("user.home"));
@@ -96,16 +100,21 @@ final class OrbitaFiles {
             Label caption=new Label(e.path.getFileName().toString());caption.setWrapText(true);caption.setTooltip(new Tooltip(caption.getText()));
             var tile=new VBox(5,Icons.icon(e.folder?"folder":"file-text",26),caption);tile.setAlignment(Pos.CENTER);return tile;
         },null,this::activate,null);
+        tiles.addEventFilter(KeyEvent.KEY_PRESSED,e->{
+            if(e.getCode()==KeyCode.BACK_SPACE){up.fire();e.consume();}
+        });
         var views=new StackPane(files,tiles);views.setMinSize(0,0);
         Button sort=new Button("Имя ↑");sort.setOnAction(e->{reverse=!reverse;sort.setText(reverse?"Имя ↓":"Имя ↑");filter();});
         ToggleButton grid=new ToggleButton("Плитки",Icons.icon("layout-grid",16));
-        grid.setOnAction(e->{tiles.active(grid.isSelected());files.setVisible(!grid.isSelected());files.setManaged(!grid.isSelected());});
+        grid.setOnAction(e->{tiles.active(grid.isSelected());files.setVisible(!grid.isSelected());files.setManaged(!grid.isSelected());
+            if(grid.isSelected())tiles.focusSelection();
+            else {list.requestFocus();int i=list.getSelectionModel().getSelectedIndex();if(i>=0)list.scrollTo(i);}});
         Button inspect=new Button("Просмотр",Icons.icon("eye",16));inspect.setVisible(preview!=null);inspect.setManaged(preview!=null);
+        inspect.disableProperty().bind(list.getSelectionModel().selectedItemProperty().map(Entry::folder).orElse(true));
         inspect.setOnAction(e->{Entry entry=list.getSelectionModel().getSelectedItem();if(entry!=null&&!entry.folder)preview.accept(entry.path);});
-        if(!recent.isEmpty()){
+        if(!recent.isEmpty()&&(mode==Mode.OPEN||mode==Mode.MULTIPLE)){
             Button history=new Button("Недавние",Icons.icon("history",16));history.setMaxWidth(Double.MAX_VALUE);
-            history.setOnAction(e->{revision++;if(worker!=null)worker.interrupt();address.setText("Недавние");search.clear();
-                entries=recent.stream().map(p->new Entry(p,false)).toList();ready=true;filter();});
+            history.setOnAction(e->navigate(new Location(folder,true)));
             places.getChildren().addFirst(history);
         }
         ScrollPane shortcuts=new ScrollPane(places);shortcuts.setFitToWidth(true);shortcuts.setPrefWidth(185);shortcuts.setMinWidth(100);
@@ -147,14 +156,39 @@ final class OrbitaFiles {
     private void filter(){
         String q=search.getText().strip().toLowerCase(Locale.ROOT);
         Comparator<Entry> order=Comparator.comparing(Entry::folder).reversed().thenComparing(e->e.path.getFileName().toString(),reverse?String.CASE_INSENSITIVE_ORDER.reversed():String.CASE_INSENSITIVE_ORDER);
-        list.getItems().setAll(entries.stream().filter(e->e.folder||mode!=Mode.DIRECTORY&&matches(e.path.getFileName().toString(),patterns))
-            .filter(e->e.path.getFileName().toString().toLowerCase(Locale.ROOT).contains(q)).sorted(order).toList());update();
+        var selection=list.getSelectionModel();
+        var keep=new HashSet<>(selection.getSelectedItems());
+        var visible=entries.stream().filter(e->e.folder||mode!=Mode.DIRECTORY&&matches(e.path.getFileName().toString(),patterns))
+            .filter(e->e.path.getFileName().toString().toLowerCase(Locale.ROOT).contains(q)).sorted(order).toList();
+        if(!visible.equals(list.getItems())){
+            selection.clearSelection();
+            list.getItems().setAll(visible);
+            for(int i=0;i<visible.size();i++)if(keep.contains(visible.get(i)))selection.select(i);
+        }
+        update();
     }
-    private void open(Path path){if(path==null)return;if(folder!=null&&!folder.equals(path))back.push(folder);forward.clear();load(path);}
-    private void load(Path path){
-        ready=false;long run=++revision;if(worker!=null)worker.interrupt();folder=path.toAbsolutePath().normalize();Path target=folder;
-        previous.setDisable(back.isEmpty());next.setDisable(forward.isEmpty());up.setDisable(folder.getParent()==null);
-        address.setText(folder.toString());entries=List.of();search.clear();filter();list.setPlaceholder(new Label("Открытие папки…"));
+    private void open(Path path){
+        if(path!=null)navigate(new Location(path.toAbsolutePath().normalize(),false));
+    }
+    private void navigate(Location target){
+        if(!target.equals(location)){
+            if(location!=null)back.push(location);
+            forward.clear();
+        }
+        load(target);
+    }
+    private void load(Location destination){
+        ready=false;long run=++revision;if(worker!=null)worker.interrupt();
+        location=destination;folder=destination.directory();Path target=folder;
+        previous.setDisable(back.isEmpty());next.setDisable(forward.isEmpty());
+        up.setDisable(destination.recent()||folder.getParent()==null);
+        address.setText(destination.recent()?"Недавние":folder.toString());
+        entries=List.of();search.clear();filter();
+        if(destination.recent()){
+            entries=recent.stream().filter(p->p.getFileName()!=null).distinct().map(p->new Entry(p,false)).toList();
+            list.setPlaceholder(new Label("Файлы не найдены"));ready=true;filter();return;
+        }
+        list.setPlaceholder(new Label("Открытие папки…"));
         worker=Thread.ofVirtual().start(()->{
             try(var paths=Files.newDirectoryStream(target)){
                 List<Entry> result=new ArrayList<>();

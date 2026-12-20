@@ -161,4 +161,117 @@ class UiAnimationRegressionTest {
             return null;
         });
     }
+    @Test void menuTracksVisibilityAndNestedRows() throws Exception {
+        fx(()->{
+            MotionEngine motion=new MotionEngine();motion.configure(false,1);
+            MenuButton menu=new MenuButton("Filter");
+            Menu columns=new Menu("Columns");columns.getItems().add(new MenuItem("Name"));
+            MenuItem optional=new MenuItem("Optional");
+            menu.getItems().addAll(columns,new SeparatorMenuItem(),optional,new SeparatorMenuItem());
+            MorphMenuSkin.install(menu,()->THEME,motion);
+            VBox root=new VBox(menu);Stage stage=display(root);
+            try {
+                menu.requestFocus();menu.show();root.applyCss();root.layout();
+                Region panel=(Region)root.lookup("#morph-dropdown-surface");
+                VBox rows=(VBox)panel.lookup(".morph-menu-items");
+                assertEquals(3,rows.getChildren().size());
+                double initial=panel.getHeight();optional.setVisible(false);
+                assertEquals(1,rows.getChildren().size());assertTrue(panel.getHeight()<initial);
+                ((Button)rows.getChildren().getFirst()).fire();
+                double before=panel.getHeight();
+                columns.getItems().add(new CheckMenuItem("Date"));
+                assertTrue(menu.isShowing());assertEquals(3,rows.getChildren().size());
+                assertTrue(panel.getHeight()>before);
+                columns.getItems().getLast().setText("Modified");
+                assertEquals("Modified",((Button)rows.getChildren().getLast()).getText());
+                menu.hide();assertNull(root.lookup("#morph-dropdown-surface"));
+            } finally {MorphSurface.closeAll(stage.getScene());stage.close();motion.close();}
+            return null;
+        });
+    }
+
+    private static Object field(Object owner,String name) throws Exception {
+        var f=owner.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(owner);
+    }
+    private static Button button(Node root,String text){
+        return root.lookupAll(".button").stream().filter(n->n instanceof Button b&&text.equals(b.getText()))
+            .map(Button.class::cast).findFirst().orElseThrow();
+    }
+    @Test void chooserHistorySelectionAndKeyboard() throws Exception {
+        Path one=java.nio.file.Files.createFile(temp.resolve("a.txt"));
+        Path two=java.nio.file.Files.createFile(temp.resolve("b.txt"));
+        OrbitaFiles picker=fx(()->{
+            OrbitaFiles p=new OrbitaFiles();
+            var recent=OrbitaFiles.class.getDeclaredField("recent");recent.setAccessible(true);recent.set(p,List.of(one,two));
+            var build=OrbitaFiles.class.getDeclaredMethod("build",Path.class,Path.class);
+            build.setAccessible(true);build.invoke(p,temp,temp);
+            ((Dialog<?>)field(p,"dialog")).show();return p;
+        });
+        try {
+            fx(()->{
+                DialogPane pane=((Dialog<?>)field(picker,"dialog")).getDialogPane();
+                pane.applyCss();pane.layout();
+                button(pane,"Недавние").fire();
+                var list=(ListView<?>)field(picker,"list");
+                var address=(TextField)field(picker,"address");
+                assertEquals("Недавние",address.getText());assertTrue(((Button)field(picker,"up")).isDisabled());
+                assertEquals(2,list.getItems().size());list.getSelectionModel().select(0);
+                Object selected=list.getSelectionModel().getSelectedItem();
+                button(pane,"Имя ↑").fire();
+                assertEquals(selected,list.getSelectionModel().getSelectedItem());assertEquals(1,list.getSelectionModel().getSelectedIndex());
+                ToggleButton grid=(ToggleButton)pane.lookupAll(".toggle-button").stream().filter(n->n instanceof ToggleButton t&&"Плитки".equals(t.getText())).findFirst().orElseThrow();
+                grid.fire();pane.applyCss();pane.layout();
+                Node cell=pane.lookup(".item-tile");assertNotNull(cell);
+                cell.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,"","",javafx.scene.input.KeyCode.A,false,true,false,false));
+                assertEquals(2,list.getSelectionModel().getSelectedItems().size());
+                ((Button)field(picker,"previous")).fire();assertEquals(temp.toString(),address.getText());
+                ((Button)field(picker,"next")).fire();assertEquals("Недавние",address.getText());
+                assertEquals(2,list.getItems().size());return null;
+            });
+        } finally {fx(()->{((Dialog<?>)field(picker,"dialog")).close();return null;});}
+    }
+    private static void waitForListing(CloudExplorer cloud) throws Exception {
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+        while(fx(cloud::inProgress)&&System.nanoTime()<deadline)Thread.sleep(10);
+        assertFalse(fx(cloud::inProgress));
+    }
+    @Test void cloudNavigationClearsOnlyThePreviousFolderFilter() throws Exception {
+        FileProvider provider=(FileProvider)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[]{FileProvider.class},(proxy,method,args)->switch(method.getName()){
+                case "label"->"Test drive";
+                case "rootId"->"root";
+                case "list"->new FileProvider.Page("root".equals(args[0])?
+                    List.of(new FileProvider.Entry("folder","Documents",true,0,"","",false)):
+                    List.of(new FileProvider.Entry("file","notes.txt",false,10,"","",false)),"");
+                default->throw new AssertionError(method);
+            });
+        MotionEngine motion=new MotionEngine();motion.configure(false,1);
+        CloudExplorer cloud=fx(()->{
+            var view=new CloudExplorer(provider,null,()->true,e->{throw new AssertionError(e);});
+            view.animations(motion);display(view);return view;
+        });
+        try {
+            waitForListing(cloud);
+            fx(()->{
+                TextField search=(TextField)field(cloud,"search");search.setText("Doc");
+                ListView<?> entries=(ListView<?>)field(cloud,"entries");entries.getSelectionModel().select(0);
+                entries.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED,"","",javafx.scene.input.KeyCode.ENTER,false,false,false,false));
+                assertEquals("",search.getText());return null;
+            });
+            waitForListing(cloud);
+            fx(()->{
+                ListView<?> entries=(ListView<?>)field(cloud,"entries");
+                assertEquals("notes.txt",((FileProvider.Entry)entries.getItems().getFirst()).name());
+                ((TextField)field(cloud,"search")).setText("notes");
+                ((Button)field(cloud,"refresh")).fire();return null;
+            });
+            waitForListing(cloud);
+            fx(()->{
+                assertEquals("notes",((TextField)field(cloud,"search")).getText());
+                ((Button)field(cloud,"up")).fire();return null;
+            });
+            waitForListing(cloud);
+            fx(()->{assertEquals("",((TextField)field(cloud,"search")).getText());return null;});
+        } finally {fx(()->{cloud.close();cloud.getScene().getWindow().hide();motion.close();return null;});}
+    }
 }

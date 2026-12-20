@@ -49,7 +49,7 @@ final class MorphSurface {
     private static boolean inside(Object target,Node container){if(container==null)return false;for(Node n=target instanceof Node node?node:null;n!=null;n=n.getParent())if(n==container)return true;return false;}
     boolean open(Node content,double preferredWidth,double preferredHeight,boolean preferAbove,Node arrow){
         if(panel!=null&&closing&&panel.getChildren().contains(content)&&scene==anchor.getScene()){
-            closing=false;panel.setMouseTransparent(false);if(motion.enabled())animate(false);else progress.set(1);return true;
+            closing=false;panel.setMouseTransparent(false);if(motion.enabled())animate(false);else {if(animation!=null)animation.stop();progress.set(1);}return true;
         }
         finish();scene=anchor.getScene();if(scene==null||!(scene.getRoot() instanceof Pane root))return false;
         host=root;window=scene.getWindow();Bounds b=root.sceneToLocal(anchor.localToScene(anchor.getLayoutBounds()));
@@ -124,7 +124,10 @@ final class MorphSurface {
         wing.resizeRelocate(x,y,w,h);wing.setVisible(w>.5);
     }
     private void animate(boolean reverse){
-        if(animation!=null)animation.stop();
+        if(animation!=null){
+            double current=progress.get();
+            animation.stop();progress.set(current);
+        }
         double remaining=reverse?progress.get():1-progress.get();
         animation=new Timeline(new KeyFrame(Duration.millis(Math.max(1,220*remaining/motion.speed())),new KeyValue(progress,reverse?0:1,Interpolator.EASE_BOTH)));
         if(reverse)animation.setOnFinished(e->finish());animation.play();

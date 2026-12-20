@@ -33,6 +33,9 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     private final StackPane tileLayer=new StackPane(tileScroll);
     private int anchor=-1;
     private boolean tileMode;
+    private MotionEngine animations;
+    private final StackPane surface=new StackPane();
+    void animations(MotionEngine engine){animations=engine;}
     private ViewModeSwitch modes;
     private java.util.function.DoubleSupplier scale=()->1;
     private Supplier<Theme> appearance=()->null;
@@ -67,9 +70,10 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         StackPane tile=new StackPane(graphic);tile.getStyleClass().add("file-tile");tile.setFocusTraversable(true);tile.setUserData(entry);tile.setAccessibleText(entry.name());tile.setAlignment(javafx.geometry.Pos.CENTER);
         Tooltip.install(tile,new Tooltip(entry.name()));int i=entries.getItems().indexOf(entry);
         tile.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("selected"),entries.getSelectionModel().isSelected(i));
-        tile.setOnMouseClicked(e->{if(e.getButton()==javafx.scene.input.MouseButton.PRIMARY){select(i,e.isShortcutDown(),e.isShiftDown());if(e.getClickCount()==2)open();e.consume();}});
+        tile.setOnMouseClicked(e->{if(e.getButton()==javafx.scene.input.MouseButton.PRIMARY){tile.requestFocus();select(i,e.isShortcutDown(),e.isShiftDown());if(e.getClickCount()==2)open();e.consume();}});
         tile.setOnContextMenuRequested(e->{if(!entries.getSelectionModel().isSelected(i))select(i,false,false);actionsMenu().show(tile,e.getScreenX(),e.getScreenY());e.consume();});
         tile.setOnKeyPressed(e->{switch(e.getCode()){case ENTER->{select(i,false,false);open();e.consume();}case SPACE->{select(i,e.isShortcutDown(),e.isShiftDown());e.consume();}default->{}}});
+        if(animations!=null)animations.hover(tile);
         return tile;
     }
     private Button iconButton(String role,String caption,Runnable action){Button b=new Button("",Icons.icon(role,18));b.setTooltip(new Tooltip(caption));b.setAccessibleText(caption);b.setOnAction(e->action.run());return b;}
@@ -86,6 +90,11 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         entries.setCellFactory(v->new ListCell<>(){
             @Override protected void updateItem(FileProvider.Entry e,boolean empty){
                 super.updateItem(e,empty);setText(null);
+                setOnMouseClicked(empty||e==null?null:event->{
+                    if(event.getButton()==javafx.scene.input.MouseButton.PRIMARY&&event.getClickCount()==2){
+                        getListView().getSelectionModel().clearAndSelect(getIndex());open();event.consume();
+                    }
+                });
                 if(empty||e==null){setGraphic(null);setTooltip(null);return;}
                 Label name=new Label(e.name());name.setMaxWidth(Double.MAX_VALUE);HBox.setHgrow(name,Priority.ALWAYS);
                 Label detail=new Label(metadata(e));detail.getStyleClass().add("muted");detail.setMinWidth(90);
@@ -94,12 +103,12 @@ final class CloudExplorer extends VBox implements AutoCloseable {
             }
         });
         entries.setPlaceholder(new Label("Нет объектов"));
-        entries.setOnMouseClicked(e->{if(e.getClickCount()==2&&e.getButton()==javafx.scene.input.MouseButton.PRIMARY)open();});
+
         up.setText("");up.setTooltip(new Tooltip("Вверх"));up.setAccessibleText("Вверх");up.setGraphic(Icons.icon("arrow-up",18));
-        up.setOnAction(e->{if(trash){trash=false;parent=provider.rootId();parents.clear();names.clear();load(false);}else if(!parents.isEmpty()){parent=parents.pop();names.pop();load(false);}});
+        up.setOnAction(e->{if(trash){trash=false;parent=provider.rootId();parents.clear();names.clear();navigate(-1);}else if(!parents.isEmpty()){parent=parents.pop();names.pop();navigate(-1);}});
         refresh.setText("");refresh.setGraphic(Icons.icon("refresh-cw",18));refresh.setTooltip(new Tooltip("Обновить"));refresh.setAccessibleText("Обновить");refresh.setOnAction(e->load(false));
         more.setOnAction(e->load(true));
-        Button bin=iconButton("trash-2","Корзина",()->{if(!trash){trash=true;load(false);}});
+        Button bin=iconButton("trash-2","Корзина",()->{if(!trash){trash=true;navigate(1);}});
         MenuButton create=new MenuButton("Создать",Icons.icon("plus",18));
         create.getItems().add(UiComponents.menu("Создать папку",()->{if(trash||!listingReady)return;name("Новая папка","Новая папка").ifPresent(n->mutate(()->provider.mkdir(parent,n)));}));
         Button upload=iconButton("upload","Выгрузить",this::upload),download=iconButton("download","Скачать",this::download);
@@ -118,7 +127,14 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         RangeSelection.install(tileLayer,tileScroll,entries.getSelectionModel(),tiles::visibleNodes);
         entries.getItems().addListener((javafx.collections.ListChangeListener<FileProvider.Entry>)c->{anchor=-1;refreshTiles();});
         entries.getSelectionModel().getSelectedIndices().addListener((javafx.collections.ListChangeListener<Integer>)c->updateTileSelection());
-        StackPane surface=new StackPane(layer,tileLayer);surface.getStyleClass().add("file-surface");surface.setMinHeight(0);VBox.setVgrow(surface,Priority.ALWAYS);
+        surface.getChildren().setAll(layer,tileLayer);
+        surface.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED,e->{
+            if(e.getCode()==javafx.scene.input.KeyCode.BACK_SPACE){up.fire();e.consume();}
+            else if(tileMode&&e.isShortcutDown()&&e.getCode()==javafx.scene.input.KeyCode.A){
+                entries.getSelectionModel().selectAll();e.consume();
+            }
+        });
+        surface.getStyleClass().add("file-surface");surface.setMinHeight(0);VBox.setVgrow(surface,Priority.ALWAYS);
         modes=new ViewModeSwitch(false,()->motion.getAsBoolean(),show->{
             tileMode=show;layer.setVisible(!show);layer.setManaged(!show);tileLayer.setVisible(show);tileLayer.setManaged(show);
             if(show){refreshTiles();int selected=entries.getSelectionModel().getSelectedIndex();if(selected>=0)tiles.reveal(selected);}else tiles.clear();
@@ -139,9 +155,15 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     private boolean usable(){return !closed&&active.getAsBoolean();}
     private boolean available(){return usable()&&task==null;}
     private <T> void request(Request<T> operation,Consumer<T> success){if(!available())return;status.setText("Выполняется…");setDisable(true);task=Thread.ofVirtual().start(()->{try{T result=operation.run();Platform.runLater(()->{task=null;setDisable(false);if(usable())success.accept(result);});}catch(Exception ex){Platform.runLater(()->{task=null;setDisable(false);if(usable()){status.setText("Операция не завершена");errors.accept(ex);}});}});}
-    private void load(boolean append){
+    private void navigate(int direction){
+        if(animations!=null)animations.reset(surface);
+        load(false,direction);
+    }
+    private void load(boolean append){load(append,0);}
+    private void load(boolean append,int direction){
         if(!available())return;
         if(!append){listingReady=false;tileScroll.setVvalue(0);loaded.clear();seenCursors.clear();next="";render();more.setDisable(true);}
+        if(direction!=0)search.clear();
         up.setDisable(!trash&&parents.isEmpty());
         address.setText(provider.label()+" / "+(trash?"Корзина":String.join(" / ",names.reversed())));
         String id=parent,cursor=append?next:"";boolean inTrash=trash;
@@ -154,7 +176,9 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         },p->{
             if(!cursor.isBlank())seenCursors.add(cursor);
             loaded.addAll(p.entries());next=Objects.toString(p.next(),"");listingReady=true;
-            render();status.setText("Загружено: "+loaded.size());more.setDisable(next.isBlank());
+            render();
+            if(direction!=0&&animations!=null&&getScene()!=null&&isVisible())animations.folder(surface,direction);
+            status.setText("Загружено: "+loaded.size());more.setDisable(next.isBlank());
         });
     }
     static void validatePage(FileProvider.Page p,Set<String> loadedIds,Set<String> previousCursors,String cursor)throws IOException{
@@ -172,7 +196,7 @@ final class CloudExplorer extends VBox implements AutoCloseable {
         entries.getItems().setAll(visible);entries.getSelectionModel().clearSelection();
         for(int i=0;i<visible.size();i++)if(selected.contains(visible.get(i).id()))entries.getSelectionModel().select(i);
     }
-    private void open(){var e=entries.getSelectionModel().getSelectedItem();if(!available()||trash||e==null)return;if(e.protectedEntry()){status.setText("Системная папка защищена");return;}if(e.folder()){parents.push(parent);names.push(e.name());parent=e.id();load(false);}else preview(e);}
+    private void open(){var e=entries.getSelectionModel().getSelectedItem();if(!available()||trash||e==null)return;if(e.protectedEntry()){status.setText("Системная папка защищена");return;}if(e.folder()){parents.push(parent);names.push(e.name());parent=e.id();navigate(1);}else preview(e);}
     private Optional<String> name(String header,String value){TextInputDialog d=new TextInputDialog(value);if(theme!=null)theme.accept(d);else d.initOwner(owner);d.setTitle(provider.label());d.setHeaderText(header);return d.showAndWait().map(String::strip).filter(s->!s.isBlank());}
     private boolean confirm(String text){Alert d=new Alert(Alert.AlertType.CONFIRMATION,text,ButtonType.OK,ButtonType.CANCEL);if(theme!=null)theme.accept(d);else d.initOwner(owner);return d.showAndWait().orElse(ButtonType.CANCEL)==ButtonType.OK;}
     private void mutate(Request<?> request){request(request,x->load(false));}
@@ -220,7 +244,7 @@ final class CloudExplorer extends VBox implements AutoCloseable {
     }
     private void copy(boolean move){var e=entries.getSelectionModel().getSelectedItem();if(e==null||e.protectedEntry()||trash)return;clipboard=e;cut=move;status.setText(move?"Объект выбран для перемещения":"Объект скопирован");}
     private void paste(){if(!available()||trash||!listingReady||clipboard==null)return;var entry=clipboard;boolean move=cut;String id=parent;request(()->{if(move)provider.move(entry,id,entry.name());else provider.copy(entry,id,entry.name());return null;},ignored->{if(move)clipboard=null;load(false);});}
-    @Override public void close(){closed=true;Thread current=task;if(current!=null)current.interrupt();
+    @Override public void close(){closed=true;if(animations!=null)animations.reset(surface);Thread current=task;if(current!=null)current.interrupt();
         Thread.ofVirtual().start(()->{
             if(current!=null)try{current.join();}catch(InterruptedException ex){Thread.currentThread().interrupt();}
             synchronized(temporaryFiles){for(Path path:temporaryFiles)try{PreviewProcess.removeTree(path);}catch(Exception ignored){}}
