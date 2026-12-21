@@ -17,6 +17,9 @@ tasks.named('processResources') {
         }
     }
     def overrides = System.getenv().findAll { key, value -> keys.contains(key) && !value.isBlank() }
+    def googlePath = providers.environmentVariable('ORBITA_GOOGLE_CLIENT_JSON').orNull?.trim()
+    def googleJson = googlePath ? file(googlePath) : null
+    inputs.files(googleJson?.isFile() ? [googleJson] : []).withPropertyName('googleDesktopJson')
     inputs.files(registration.isFile() ? [registration] : []).withPropertyName('desktopRegistration')
     inputs.property('desktopOverrides', java.security.MessageDigest.getInstance('SHA-256')
         .digest(overrides.sort().toString().getBytes('UTF-8')).encodeHex().toString())
@@ -25,12 +28,30 @@ tasks.named('processResources') {
         file('src/main/resources/workspace/oauth-desktop.properties').withInputStream { config.load(it) }
         def local = new Properties()
         if (registration.isFile()) registration.withInputStream { local.load(it) }
-        [local, overrides].each { source ->
+        // Match CloudOAuth.Config.load for a Google Desktop JSON supplied at build time.
+        // Never copy the JSON file, user tokens or a web client's registration.
+        def desktop = [:]
+        if (googleJson?.isFile() && googleJson.length() <= 65536 && !overrides['ORBITA_GOOGLE_CLIENT_ID']) {
+            try {
+                def installed = new groovy.json.JsonSlurper().parse(googleJson, 'UTF-8')?.installed
+                if (installed?.client_id instanceof String && installed?.client_secret instanceof String &&
+                        installed.client_id.trim() && installed.client_secret.trim()) {
+                    desktop['ORBITA_GOOGLE_CLIENT_ID'] = installed.client_id.trim()
+                    desktop['ORBITA_GOOGLE_CLIENT_SECRET'] = installed.client_secret.trim()
+                }
+            } catch (Exception ignored) {
+                // A parser exception can contain credentials. Retain the local fallback.
+                logger.warn('Cannot parse Google Desktop JSON. Checking other registration sources.')
+            }
+        }
+        [local, desktop, overrides].each { source ->
             keys.findAll { it.endsWith('_ID') }.each { id ->
                 def secret = id.replace('_ID','_SECRET')
                 if (source[id]?.trim()) {
-                    config[id] = source[id].trim()
-                    config[secret] = source[secret]?.trim() ?: ''
+                    def nextId = source[id].trim()
+                    def matchingSecret = id.startsWith('ORBITA_GOOGLE_') && config[id] == nextId ? config[secret] : ''
+                    config[id] = nextId
+                    config[secret] = source[secret]?.trim() ?: (matchingSecret ?: '')
                 }
             }
         }
