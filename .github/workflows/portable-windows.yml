@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: orbita-portable-windows
+  group: orbita-portable-windows-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
