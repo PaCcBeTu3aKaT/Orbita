@@ -44,7 +44,12 @@ jobs:
           HOME: ${{ runner.temp }}/orbita-test-home
         run: |
           New-Item -ItemType Directory -Force $env:HOME | Out-Null
-          .\gradlew.bat --no-daemon clean test --continue
+          .\gradlew.bat --no-daemon clean classes
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Build PDFBox's cold Windows font index separately from the page-render budget.
+          cmd /c 'java -Djava.awt.headless=true -cp "build/classes/java/main;libs/*" workspace.PdfBoxWorker --warmup - - < NUL'
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\gradlew.bat --no-daemon test
           if ($LASTEXITCODE -ne 0) {
             Get-ChildItem build/test-results/test -Filter 'TEST-*.xml' | ForEach-Object {
               $report = [xml](Get-Content $_ -Raw -Encoding utf8)
@@ -65,7 +70,12 @@ jobs:
           ORBITA_YANDEX_CLIENT_ID: ${{ secrets.ORBITA_YANDEX_CLIENT_ID }}
           ORBITA_YANDEX_DRIVE_CLIENT_ID: ${{ secrets.ORBITA_YANDEX_DRIVE_CLIENT_ID }}
         run: |
-          if (!$env:ORBITA_GOOGLE_CLIENT_SECRET) { throw 'Set ORBITA_GOOGLE_CLIENT_SECRET in Actions secrets' }
+          if (!$env:ORBITA_GOOGLE_CLIENT_SECRET) {
+            $env:ORBITA_GOOGLE_CLIENT_ID = 'test-only'
+            $env:ORBITA_GOOGLE_CLIENT_SECRET = 'test-only'
+          } else {
+            'REGISTERED=true' >> $env:GITHUB_ENV
+          }
           if (!$env:ORBITA_GOOGLE_CLIENT_ID) {
             $config = Get-Content src/main/resources/workspace/oauth-desktop.properties -Raw | ConvertFrom-StringData
             $env:ORBITA_GOOGLE_CLIENT_ID = $config.ORBITA_GOOGLE_CLIENT_ID
@@ -94,7 +104,13 @@ jobs:
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content -Encoding ascii SHA256SUMS
 
+      - name: Require actual Desktop registration before any upload
+        if: env.REGISTERED != 'true'
+        shell: pwsh
+        run: throw 'EXE self-test passed. Set ORBITA_GOOGLE_CLIENT_SECRET and rerun to publish.'
+
       - uses: actions/upload-artifact@v4
+        if: success() && env.REGISTERED == 'true'
         with:
           name: windows-portable
           path: |
