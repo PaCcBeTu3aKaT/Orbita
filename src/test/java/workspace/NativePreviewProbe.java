@@ -55,6 +55,7 @@ public final class NativePreviewProbe {
         Path dir=Files.createDirectory(root.resolve(mode));
         cmd.add(pdf?"-Xmx384m":"-Xmx512m");
         if(mode.equals("jvm"))Collections.swap(cmd,cmd.size()-1,cmd.size()-2);
+        if(mode.equals("native"))cmd.add("-Dorbita.preview.diagnostics=true");
         cmd.add("--server");
         long start=System.nanoTime();
         Process p=new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.INHERIT).start();

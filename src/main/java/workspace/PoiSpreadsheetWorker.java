@@ -41,7 +41,7 @@ public final class PoiSpreadsheetWorker {
             for(int request=0;request<24;request++){
                 String source;try{source=in.readUTF();}catch(java.io.EOFException e){return;}String destination=in.readUTF();
                 try{read(new String[]{source,destination});out.writeBoolean(true);out.writeUTF("");}
-                catch(Exception e){String msg=Objects.toString(e.getMessage(),e.getClass().getSimpleName());out.writeBoolean(false);out.writeUTF(msg.substring(0,Math.min(4096,msg.length())));}out.flush();
+                catch(Exception e){if(Boolean.getBoolean("orbita.preview.diagnostics"))e.printStackTrace(System.err);String msg=Objects.toString(e.getMessage(),e.getClass().getSimpleName());out.writeBoolean(false);out.writeUTF(msg.substring(0,Math.min(4096,msg.length())));}out.flush();
             }return;
         }read(args);
     }
