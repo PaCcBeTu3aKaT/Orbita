@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  tests:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 45
@@ -27,14 +27,6 @@ jobs:
           java-version: '27'
           architecture: x64
 
-      - name: Check release configuration
-        shell: pwsh
-        env:
-          HAS_REGISTRATION: ${{ secrets.ORBITA_GOOGLE_CLIENT_SECRET != '' }}
-        run: |
-          if ($env:HAS_REGISTRATION -ne 'true') {
-            Write-Output '::warning::Missing ORBITA_GOOGLE_CLIENT_SECRET. Publication is disabled.'
-          }
       - name: Regression tests
         shell: pwsh
         env:
@@ -60,6 +52,29 @@ jobs:
             exit 1
           }
 
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '27'
+          architecture: x64
+
+      - name: Check release configuration
+        shell: pwsh
+        env:
+          HAS_REGISTRATION: ${{ secrets.ORBITA_GOOGLE_CLIENT_SECRET != '' }}
+        run: |
+          if ($env:HAS_REGISTRATION -ne 'true') {
+            Write-Output '::warning::Missing ORBITA_GOOGLE_CLIENT_SECRET. Publication is disabled.'
+          }
       - name: Build Windows image with Desktop OAuth
         shell: pwsh
         env:
@@ -98,9 +113,18 @@ jobs:
           }
           Remove-Item Env:JAVA_HOME,Env:JAVAFX_HOME -ErrorAction SilentlyContinue
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $check = Start-Process -FilePath $exe -ArgumentList '--check-package' -PassThru
+          $env:JPACKAGE_DEBUG = 'true'
+          $check = Start-Process -FilePath $exe -ArgumentList '--check-package' -PassThru -RedirectStandardOutput out.log -RedirectStandardError err.log
           if (!$check.WaitForExit(60000)) { $check.Kill(); throw 'Launcher timed out' }
-          if ($check.ExitCode -ne 0) { throw "Launcher failed: $($check.ExitCode)" }
+          if ($check.ExitCode -ne 0) {
+            Get-Content out.log,err.log -Tail 30
+            Get-Content "$target/Orbita/app/Orbita.cfg" -Tail 7
+            $direct = Start-Process -FilePath "$env:GITHUB_WORKSPACE/build/package-app/Orbita/Orbita.exe" -ArgumentList '--check-package' -PassThru -RedirectStandardOutput direct.log -RedirectStandardError direct-err.log
+            if ($direct.WaitForExit(60000)) { Write-Output "Original path exit code: $($direct.ExitCode)" }
+            Get-Content direct.log,direct-err.log -Tail 12
+            & "$target/Orbita/runtime/bin/java.exe" "--module-path=$target/Orbita/app/javafx/lib" "--add-modules=javafx.controls,javafx.media,jfx.incubator.richtext" "--enable-native-access=javafx.graphics,javafx.media,ALL-UNNAMED" "-Djava.library.path=$target/Orbita/app/javafx/bin" -cp "$target/Orbita/app/*" workspace.Main --check-package
+            throw "Launcher failed: $($check.ExitCode)"
+          }
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content -Encoding ascii SHA256SUMS
 
@@ -121,7 +145,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: build
+    needs: [tests, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
