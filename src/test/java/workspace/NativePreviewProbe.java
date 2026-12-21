@@ -39,7 +39,12 @@ public final class NativePreviewProbe {
             try(var files=Files.list(root.resolve("jvm"))){
                 for(Path f:files.toList()){
                     Path other=root.resolve("native").resolve(f.getFileName());
-                    if(Files.mismatch(f,other)!=-1)throw new IOException("Output mismatch: "+f.getFileName());
+                    // Jackson identity numbers and immutable-map order vary across processes.
+                    var mapper=PoiSpreadsheetWorker.mapper();
+                    boolean equal=pdf ? Files.mismatch(f,other)==-1 :
+                        mapper.readValue(f.toFile(),OfficePreview.Workbook.class)
+                            .equals(mapper.readValue(other.toFile(),OfficePreview.Workbook.class));
+                    if(!equal)throw new IOException("Output mismatch: "+f.getFileName());
                 }
             }
             System.out.println("PASS "+args[0]+" worker output parity");

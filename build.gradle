@@ -783,3 +783,11 @@ tasks.register('latencySoakSmoke', JavaExec) {
     systemProperty 'jw.soak.seconds', providers.gradleProperty('soakSeconds').getOrElse('120')
     jvmArgs '-Xms64m', '-Xmx512m'
 }
+
+// Compile isolated worker inputs with JDK 27, targeting the available Native Image LTS.
+tasks.register('nativeWorkerClasses', JavaCompile) {
+    source = sourceSets.main.java + files('src/test/java/workspace/NativePreviewProbe.java')
+    classpath = sourceSets.main.compileClasspath
+    destinationDirectory = layout.buildDirectory.dir('worker-classes')
+    options.release = 25
+}
