@@ -64,10 +64,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check published GraalVM Windows distributions
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/graalvm/graalvm-ce-builds/releases --jq '.[].assets[].name | select(contains("windows") and endswith(".zip"))' | Select-Object -First 8
       - uses: graalvm/setup-graalvm@v1
         with:
           java-version: '27'
-          distribution: graalvm
+          distribution: graalvm-community
           github-token: ${{ github.token }}
       - run: .\gradlew.bat --no-daemon testClasses
       - run: .\packaging\Build-Preview.ps1 ${{ matrix.kind }}
