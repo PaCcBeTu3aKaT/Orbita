@@ -399,6 +399,17 @@ tasks.register('refinementThreeSmoke', JavaExec) {
 tasks.withType(JavaExec).configureEach { if (name.endsWith('Smoke')) systemProperty 'jw.demo', 'true' }
 
 // A reproducible preview benchmark and JVM profiling; results are not release assets.
+tasks.register('documentOpenBenchmark', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'workspace.DocumentOpenBenchmark'
+    args file(providers.gradleProperty('document').getOrElse('src/test/resources/workspace/examples/example.pdf')).absolutePath
+    if (providers.gradleProperty('headlessFx').orNull == 'true') {
+        systemProperty 'glass.platform', 'Headless'
+        systemProperty 'prism.order', 'sw'
+    }
+}
+
 tasks.register('previewBenchmark', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

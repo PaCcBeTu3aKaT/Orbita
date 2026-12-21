@@ -12,10 +12,11 @@ public final class PdfBoxWorker {
     private static boolean server;
     private static org.apache.pdfbox.pdmodel.PDDocument cached;
     private static Path cachedPath;
-    private static long cachedSize,cachedModified;
+    private static long cachedSize;
+    private static java.nio.file.attribute.FileTime cachedModified;
     private static org.apache.pdfbox.pdmodel.PDDocument load(Path source)throws Exception {
-        Path real=source.toRealPath();long size=Files.size(real),modified=Files.getLastModifiedTime(real).toMillis();
-        if(server&&cached!=null){if(real.equals(cachedPath)&&size==cachedSize&&modified==cachedModified)return cached;closeCached();}
+        Path real=source.toRealPath();long size=Files.size(real);var modified=Files.getLastModifiedTime(real);
+        if(server&&cached!=null){if(real.equals(cachedPath)&&size==cachedSize&&modified.equals(cachedModified))return cached;closeCached();}
         try{var doc=org.apache.pdfbox.Loader.loadPDF(real.toFile(),password);if(server&&password.isEmpty()&&!doc.isEncrypted()&&size<=32L*1024*1024){cached=doc;cachedPath=real;cachedSize=size;cachedModified=modified;}return doc;}
         catch(org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException e){throw new java.io.IOException("PW_PDF_PASSWORD_REQUIRED");}
     }
@@ -50,10 +51,25 @@ public final class PdfBoxWorker {
             if(!Float.isFinite(w)||!Float.isFinite(h)||Math.min(w,h)<=0||pixels<400||pixels>2600)throw new IllegalArgumentException("Invalid page size");
             var renderer=new org.apache.pdfbox.rendering.PDFRenderer(doc);renderer.setSubsamplingAllowed(true);
             BufferedImage image=renderer.renderImage(page-1,pixels/Math.max(w,h));
-            try{if(!ImageIO.write(image,"png",out.resolve("page.png").toFile()))throw new java.io.IOException("PNG encoder unavailable");}finally{image.flush();}
+            try{writePreview(image,out.resolve("page.png"));}finally{image.flush();}
             if(!raster)writeLayer(doc,page,out);
             return "JW_PAGES="+count;
         }finally{release(doc);}
+    }
+    // Lossless PNG. Spend less CPU compressing the temporary file between local JVMs.
+    private static void writePreview(BufferedImage image,Path target)throws java.io.IOException{
+        var encoders=ImageIO.getImageWritersByFormatName("png");
+        if(!encoders.hasNext())throw new java.io.IOException("PNG encoder unavailable");
+        var encoder=encoders.next();
+        try(var output=ImageIO.createImageOutputStream(target.toFile())){
+            encoder.setOutput(output);
+            var options=encoder.getDefaultWriteParam();
+            if(options.canWriteCompressed()){
+                options.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+                options.setCompressionQuality(.9f);
+            }
+            encoder.write(null,new javax.imageio.IIOImage(image,null,null),options);
+        }finally{encoder.dispose();}
     }
     private static int checkPage(org.apache.pdfbox.pdmodel.PDDocument doc,int page){int count=doc.getNumberOfPages();if(page<1||page>count)throw new IllegalArgumentException("Page out of range");return count;}
     /** Text and geometry are collected during the same text traversal. */
@@ -61,14 +77,15 @@ public final class PdfBoxWorker {
         if(!doc.getCurrentAccessPermission().canExtractContent())return;
         var p=doc.getPage(page-1);var crop=p.getCropBox();String text;
         if(Math.floorMod(p.getRotation(),360)!=0||crop.getLowerLeftX()!=0||crop.getLowerLeftY()!=0){var stripper=new org.apache.pdfbox.text.PDFTextStripper();stripper.setStartPage(page);stripper.setEndPage(page);text=stripper.getText(doc);}
-        else try(var writer=Files.newBufferedWriter(out.resolve("glyphs.tsv"),StandardCharsets.UTF_8)){
+        else try(var writer=new java.io.DataOutputStream(new java.io.BufferedOutputStream(Files.newOutputStream(out.resolve("glyphs.bin"))))){
             var stripper=new org.apache.pdfbox.text.PDFTextStripper(){int count;
                 @Override protected void writeString(String text,java.util.List<org.apache.pdfbox.text.TextPosition> positions)throws java.io.IOException{
                     super.writeString(text,positions);
                     for(var pos:positions){if(++count>30000)break;if(pos.getDir()!=0)continue;String chars=pos.getUnicode();if(chars==null||chars.isEmpty())continue;
                         double x=pos.getX()/crop.getWidth(),y=(pos.getY()-pos.getHeight())/crop.getHeight(),w=pos.getWidth()/crop.getWidth(),h=pos.getHeight()/crop.getHeight();
                         if(x<0||y<0||x+w>1.02||y+h>1.02||w<=0||h<=0)continue;
-                        writer.write(x+"\t"+y+"\t"+w+"\t"+h+"\t"+java.util.Base64.getEncoder().encodeToString(chars.getBytes(StandardCharsets.UTF_8)));writer.newLine();
+                        writer.writeDouble(x);writer.writeDouble(y);writer.writeDouble(w);writer.writeDouble(h);
+                        writer.writeUTF(chars);
                     }
                 }
             };stripper.setSortByPosition(true);stripper.setStartPage(page);stripper.setEndPage(page);text=stripper.getText(doc);

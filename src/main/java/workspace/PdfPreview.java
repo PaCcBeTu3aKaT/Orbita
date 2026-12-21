@@ -59,7 +59,15 @@ final class PdfPreview {
     private record Layer(String text,List<Glyph> glyphs){}
     private static Layer readLayer(Path dir)throws IOException{
         String text="";Path txt=dir.resolve("page.txt");if(Files.isRegularFile(txt))try(var in=Files.newInputStream(txt)){text=new String(in.readNBytes(512*1024),StandardCharsets.UTF_8);}
-        List<Glyph> glyphs=new ArrayList<>();Path geometry=dir.resolve("glyphs.tsv");if(Files.isRegularFile(geometry)&&Files.size(geometry)<8*1024*1024)try(var lines=Files.lines(geometry)){var it=lines.iterator();while(it.hasNext()&&glyphs.size()<30000){String[] f=it.next().split("\t",5);if(f.length==5)glyphs.add(new Glyph(Double.parseDouble(f[0]),Double.parseDouble(f[1]),Double.parseDouble(f[2]),Double.parseDouble(f[3]),new String(Base64.getDecoder().decode(f[4]),StandardCharsets.UTF_8)));}}
+        List<Glyph> glyphs=new ArrayList<>();
+        Path geometry=dir.resolve("glyphs.bin");
+        if(Files.isRegularFile(geometry)&&Files.size(geometry)<=8L*1024*1024){
+            try(var in=new DataInputStream(new BufferedInputStream(Files.newInputStream(geometry)))){
+                while(glyphs.size()<30000&&in.available()>0){
+                    glyphs.add(new Glyph(in.readDouble(),in.readDouble(),in.readDouble(),in.readDouble(),in.readUTF()));
+                }
+            }
+        }
         return new Layer(text,glyphs);
     }
     static Page enrich(Path path,Page image,int pixels,String password)throws IOException{
@@ -69,7 +77,7 @@ final class PdfPreview {
         synchronized(CACHE){epoch=cacheEpoch;if(password.isEmpty()){Page found=CACHE.get(key);if(found!=null)return found;}}
         Path dir=Files.createTempDirectory("orbita-pdf-layer-");try{
             String java=Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString();
-            worker(List.of(java,"-Xmx384m","-Djava.awt.headless=true","-cp",System.getProperty("java.class.path"),"workspace.PdfBoxWorker","--layer",path.toString(),Integer.toString(image.number()),dir.toString()),25,dir.resolve("glyphs.tsv"),8L*1024*1024,password);
+            worker(List.of(java,"-Xmx384m","-Djava.awt.headless=true","-cp",System.getProperty("java.class.path"),"workspace.PdfBoxWorker","--layer",path.toString(),Integer.toString(image.number()),dir.toString()),25,dir.resolve("glyphs.bin"),8L*1024*1024,password);
             if(Files.size(path)!=stamp.size()||!Files.getLastModifiedTime(path).equals(stamp.modified()))throw new IOException("Документ изменился, откройте его снова");
             Layer layer=readLayer(dir);Page page=new Page(image.png(),image.count(),image.number(),layer.text(),layer.glyphs(),true,stamp);
             if(password.isEmpty()&&layer.glyphs().size()<=10000&&page.png().length<=8*1024*1024)synchronized(CACHE){if(epoch==cacheEpoch){Page raster=CACHE.remove(new Key(stamp.path(),stamp.size(),stamp.modified(),image.number(),pixels,true));if(raster!=null)cacheBytes-=weight(raster);Page old=CACHE.put(key,page);if(old!=null)cacheBytes-=weight(old);cacheBytes+=weight(page);trimCache();}}

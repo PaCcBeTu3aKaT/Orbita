@@ -21,17 +21,41 @@ final class OfficePreview {
  record Shape(double x,double y,double width,double height,String text,String fill,double fontSize,boolean bold,String kind,String color,String line,String font,byte[] image){Shape(double x,double y,double width,double height,String text,String fill,double fontSize,boolean bold){this(x,y,width,height,text,fill,fontSize,bold,"rect","#202020",null,"PT Sans",null);}}
  record Slide(String name,List<Shape> shapes,String background,String notes){Slide{shapes=List.copyOf(shapes);}Slide(String name,List<Shape> shapes){this(name,shapes,"#ffffff","");}}
  record Deck(double width,double height,List<Slide> slides) implements Document{Deck{slides=List.copyOf(slides);}}
+ private record CachedWord(Path path,String digest,Word document){}
+ private static volatile CachedWord cachedWord;
+ private static volatile long wordEpoch;
+ static synchronized void clearWordCache(){wordEpoch++;cachedWord=null;}
+ private static Word readWord(Path source)throws IOException{
+  Path path=source.toAbsolutePath().normalize();
+  long epoch=wordEpoch;
+  String digest=Files.size(path)<=4L*1024*1024?Disk.hash(path):null;
+  CachedWord last=cachedWord;
+  if(last!=null&&last.path().equals(path)&&last.digest().equals(digest))return last.document();
+  Word result;
+  try(ZipFile zip=new ZipFile(path.toFile())){result=word(zip);}
+  // Images expose mutable arrays. Only retain small, fully immutable text models.
+  if(digest!=null&&result.blocks().stream().mapToInt(b->b.runs().size()).sum()<=4096
+      &&result.blocks().stream().flatMap(b->b.runs().stream()).noneMatch(r->r.image()!=null)
+      &&digest.equals(Disk.hash(path))){
+   synchronized(OfficePreview.class){
+    if(epoch==wordEpoch)cachedWord=new CachedWord(path,digest,result);
+   }
+  }
+  return result;
+ }
  static Document read(Path file,String ext)throws IOException{
-  if(Files.size(file)>80L*1024*1024)throw new IOException("Офисный документ больше 80 МБ");if(ext.equals(".xls"))return PoiSpreadsheet.read(file);if(ext.equals(".xlsx")&&PoiSpreadsheet.available()){try{return PoiSpreadsheet.read(file);}catch(IOException ignored){/* Preserve a safe built-in preview if an optional engine fails. */}}
-  try(ZipFile zip=new ZipFile(file.toFile())){return switch(ext){case ".docx"->word(zip);case ".xlsx"->workbook(zip);case ".pptx"->deck(zip);default->throw new IOException("Неизвестный формат");};}
+  if(Files.size(file)>80L*1024*1024)throw new IOException("Офисный документ больше 80 МБ");if(ext.equals(".docx"))return readWord(file);if(ext.equals(".xls"))return PoiSpreadsheet.read(file);if(ext.equals(".xlsx")&&PoiSpreadsheet.available()){try{return PoiSpreadsheet.read(file);}catch(InterruptedIOException cancelled){throw cancelled;}catch(IOException ignored){/* Preserve a safe built-in preview if an optional engine fails. */}}
+  try(ZipFile zip=new ZipFile(file.toFile())){return switch(ext){case ".xlsx"->workbook(zip);case ".pptx"->deck(zip);default->throw new IOException("Неизвестный формат");};}
  }
  private static org.w3c.dom.Document xml(ZipFile zip,String name)throws IOException{
   ZipEntry entry=zip.getEntry(name);if(entry==null)return null;if(entry.getSize()>XML_LIMIT)throw new IOException("Слишком большая часть документа: "+name);
   try(var in=zip.getInputStream(entry)){byte[] bytes=in.readNBytes(XML_LIMIT+1);if(bytes.length>XML_LIMIT)throw new IOException("Слишком большая часть документа");DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();f.setNamespaceAware(true);f.setXIncludeAware(false);f.setExpandEntityReferences(false);f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);f.setFeature("http://xml.org/sax/features/external-general-entities",false);f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);f.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");f.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA,"");var b=f.newDocumentBuilder();b.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());return b.parse(new ByteArrayInputStream(bytes));}catch(ParserConfigurationException|SAXException e){throw new IOException("Не удалось прочитать структуру Office",e);}
  }
  private static List<Element> children(Node n,String local){if(n==null)return List.of();var result=new ArrayList<Element>();for(Node c=n.getFirstChild();c!=null;c=c.getNextSibling())if(c instanceof Element e&&(local==null||local.equals(e.getLocalName())))result.add(e);return result;}
- private static Element child(Node n,String local){return children(n,local).stream().findFirst().orElse(null);}
- private static List<Element> descendants(Node node,String local){if(node==null)return List.of();NodeList nodes=node instanceof org.w3c.dom.Document d?d.getElementsByTagNameNS("*",local):((Element)node).getElementsByTagNameNS("*",local);var result=new ArrayList<Element>(nodes.getLength());for(int i=0;i<nodes.getLength();i++)result.add((Element)nodes.item(i));return result;}
+ private static Element child(Node n,String local){if(n!=null)for(Node c=n.getFirstChild();c!=null;c=c.getNextSibling())
+   if(c instanceof Element e&&(local==null||local.equals(e.getLocalName())))return e;
+  return null;}
+ private static List<Element> descendants(Node node,String local){if(node==null)return List.of();NodeList nodes=node instanceof org.w3c.dom.Document d?d.getElementsByTagNameNS("*",local):((Element)node).getElementsByTagNameNS("*",local);int count=nodes.getLength();var result=new ArrayList<Element>(count);for(int i=0;i<count;i++)result.add((Element)nodes.item(i));return result;}
  private static String attr(Element e,String name){if(e==null)return "";if(e.hasAttribute(name))return e.getAttribute(name);NamedNodeMap attrs=e.getAttributes();for(int i=0;i<attrs.getLength();i++){Node a=attrs.item(i);if(name.equals(a.getLocalName()))return a.getNodeValue();}return "";}
  private static String text(Element e){return e==null?"":e.getTextContent();}
  private static String clip(String s,int max){return s.length()>max?s.substring(0,max)+"…":s;}

@@ -8,6 +8,13 @@ import java.util.*;
 
 /** Adapter for POI's public spreadsheet API (HSSF/XSSF). No writes, macros or external workbook loading. */
 public final class PoiSpreadsheetWorker {
+    @com.fasterxml.jackson.annotation.JsonIdentityInfo(
+        generator=com.fasterxml.jackson.annotation.ObjectIdGenerators.IntSequenceGenerator.class,property="@style")
+    private interface SharedStyle {}
+    static ObjectMapper mapper(){
+        return new ObjectMapper().addMixIn(SheetLayout.Style.class,SharedStyle.class);
+    }
+    private static final ObjectMapper JSON=mapper();
     private static final String P="org.apache.poi.ss.usermodel.";
     private static Object call(String type,Object target,String method,Class<?>[] sig,Object... args)throws ReflectiveOperationException{return Class.forName(P+type).getMethod(method,sig).invoke(target,args);}
     private static Object get(String type,Object target,String method)throws ReflectiveOperationException{return call(type,target,method,new Class<?>[0]);}
@@ -31,11 +38,20 @@ public final class PoiSpreadsheetWorker {
         if(args.length!=2)throw new IllegalArgumentException();Class<?> workbookFactory=Class.forName(P+"WorkbookFactory");Object book=workbookFactory.getMethod("create",java.io.File.class,String.class,boolean.class).invoke(null,Path.of(args[0]).toFile(),null,true);
         try{
             Object helper=get("Workbook",book,"getCreationHelper"),evaluator=get("CreationHelper",helper,"createFormulaEvaluator");Class<?> cellClass=Class.forName(P+"Cell");List<OfficePreview.Sheet> sheets=new ArrayList<>();int chars=0;boolean date1904=false;try{date1904=(boolean)book.getClass().getMethod("isDate1904").invoke(book);}catch(ReflectiveOperationException ignored){}
+            Map<Integer,SheetLayout.Style> styleTable=new HashMap<>();
             int sheetCount=i(get("Workbook",book,"getNumberOfSheets"));for(int s=0;s<Math.min(12,sheetCount);s++){
                 Object sheet=at("Workbook",book,"getSheetAt",s);int last=i(get("Sheet",sheet,"getLastRowNum"));boolean limited=last>=200||sheetCount>12;Map<Integer,Double> widths=new HashMap<>(),heights=new HashMap<>();Set<Integer> hiddenColumns=new HashSet<>(),hiddenRows=new HashSet<>();Map<String,SheetLayout.Style> styles=new HashMap<>();Map<String,String> formulas=new LinkedHashMap<>();Set<String> unresolved=new HashSet<>();List<List<String>> rows=new ArrayList<>();int maxCol=0;
                 for(int r=0;r<=Math.min(last,199);r++){Object row=at("Sheet",sheet,"getRow",r);List<String> values=new ArrayList<>();if(row!=null){int cells=i(get("Row",row,"getLastCellNum"));if(cells>40)limited=true;maxCol=Math.max(maxCol,Math.min(40,cells));heights.put(r,Math.max(16,Math.min(180,d(get("Row",row,"getHeightInPoints"))*4/3)));if((boolean)get("Row",row,"getZeroHeight"))hiddenRows.add(r);
                     for(int c=0;c<Math.min(40,cells);c++){Object cell=at("Row",row,"getCell",c);String value="";if(cell!=null){String key=SheetFormulas.address(r,c),type=text(get("Cell",cell,"getCellType"));if(type.equals("FORMULA")){String f=clipped(text(get("Cell",cell,"getCellFormula")));formulas.put(key,f);try{if(f.contains("[")||f.toUpperCase(Locale.ROOT).matches(".*(WEBSERVICE|RTD|DDE|HYPERLINK)\\s*\\(.*"))throw new UnsupportedOperationException();Object v=call("FormulaEvaluator",evaluator,"evaluate",new Class<?>[]{cellClass},cell);if(v==null)throw new UnsupportedOperationException();value=evaluated(v);}catch(Exception|LinkageError ex){unresolved.add(key);try{value=raw(cell,text(get("Cell",cell,"getCachedFormulaResultType")));}catch(Exception ignored){value="";}if(value.isBlank())value="="+f;}}
-                        else value=raw(cell,type);Object style=get("Cell",cell,"getCellStyle");if(style!=null)styles.put(key,style(book,style));}value=clipped(value);chars+=value.length();if(chars>2_000_000){value="";limited=true;}values.add(value);}}
+                        else value=raw(cell,type);Object style=get("Cell",cell,"getCellStyle");if(style!=null){
+                            int index=i(get("CellStyle",style,"getIndex"));
+                            var shared=styleTable.get(index);
+                            if(shared==null){
+                                shared=style(book,style);
+                                styleTable.put(index,shared);
+                            }
+                            styles.put(key,shared);
+                        }}value=clipped(value);chars+=value.length();if(chars>2_000_000){value="";limited=true;}values.add(value);}}
                     rows.add(values);
                 }
                 for(int c=0;c<Math.max(8,maxCol);c++){widths.put(c,Math.max(28,Math.min(500,d(at("Sheet",sheet,"getColumnWidth",c))/256*7+5)));if((boolean)at("Sheet",sheet,"isColumnHidden",c))hiddenColumns.add(c);}
@@ -43,7 +59,7 @@ public final class PoiSpreadsheetWorker {
                 int frozenRows=0,frozenCols=0;Object pane=get("Sheet",sheet,"getPaneInformation");if(pane!=null&&(boolean)pane.getClass().getMethod("isFreezePane").invoke(pane)){frozenRows=i(pane.getClass().getMethod("getHorizontalSplitPosition").invoke(pane));frozenCols=i(pane.getClass().getMethod("getVerticalSplitPosition").invoke(pane));}
                 sheets.add(new OfficePreview.Sheet(text(get("Sheet",sheet,"getSheetName")),rows,limited,formulas,unresolved,new SheetLayout(widths,heights,hiddenColumns,hiddenRows,styles,merged,frozenRows,frozenCols,date1904)));
             }
-            new ObjectMapper().writeValue(Path.of(args[1]).toFile(),new OfficePreview.Workbook(sheets,"Apache POI"));
+            JSON.writeValue(Path.of(args[1]).toFile(),new OfficePreview.Workbook(sheets,"Apache POI"));
         }finally{((AutoCloseable)book).close();}
     }
     private static SheetLayout.Style style(Object book,Object cellStyle)throws ReflectiveOperationException{Object font=at("Workbook",book,"getFontAt",i(get("CellStyle",cellStyle,"getFontIndex")));String alignment=text(get("CellStyle",cellStyle,"getAlignment")).toLowerCase(Locale.ROOT);String color=rgb(font,"getXSSFColor"),fill=null;if(text(get("CellStyle",cellStyle,"getFillPattern")).equals("SOLID_FOREGROUND"))fill=rgb(cellStyle,"getFillForegroundColorColor");return new SheetLayout.Style((boolean)get("Font",font,"getBold"),(boolean)get("Font",font,"getItalic"),color,fill,alignment,text(get("CellStyle",cellStyle,"getDataFormatString")),Math.max(8,Math.min(32,d(get("Font",font,"getFontHeightInPoints")))));}

@@ -9,7 +9,7 @@ public final class PdfSplitBenchmark {
             PreviewEngine.pdf(base,25,out.resolve("page.png"),24L*1024*1024);
             long[][] times=new long[3][7];for(int i=0;i<7;i++){
                 long start=System.nanoTime();PreviewEngine.pdf(raster,25,out.resolve("page.png"),24L*1024*1024);times[0][i]=System.nanoTime()-start;
-                start=System.nanoTime();PreviewEngine.pdf(layer,25,out.resolve("glyphs.tsv"),8L*1024*1024);times[1][i]=System.nanoTime()-start;
+                start=System.nanoTime();PreviewEngine.pdf(layer,25,out.resolve("glyphs.bin"),8L*1024*1024);times[1][i]=System.nanoTime()-start;
                 start=System.nanoTime();PreviewEngine.pdf(base,25,out.resolve("page.png"),24L*1024*1024);times[2][i]=System.nanoTime()-start;
             }for(long[] row:times)Arrays.sort(row);System.out.printf(Locale.ROOT,"PDF_SPLIT warm median raster_ms %.2f layer_ms %.2f combined_ms %.2f%n",times[0][3]/1e6,times[1][3]/1e6,times[2][3]/1e6);
         }finally{PreviewEngine.close();PreviewProcess.removeTree(out);}
