@@ -1,0 +1,6 @@
+[
+  {"name":"java.awt.Insets","fields":[{"name":"left"},{"name":"right"},{"name":"top"},{"name":"bottom"}]},
+  {"name":"java.awt.Point","fields":[{"name":"x"},{"name":"y"}]},
+  {"name":"java.awt.Rectangle","fields":[{"name":"width"},{"name":"height"},{"name":"x"},{"name":"y"}]},
+  {"name":"java.awt.Dimension","fields":[{"name":"width"},{"name":"height"}]}
+]

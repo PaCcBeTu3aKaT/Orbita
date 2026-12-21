@@ -41,7 +41,7 @@ enum PreviewBackend {
         Path exe = executable();
         if (exe != null) {
             try {
-                Process child = launch(List.of(exe.toString(), "-Xmx" + heap + "m", "--server"));
+                Process child = launch(List.of(exe.toString(), "-Djava.awt.headless=true", "-Xmx" + heap + "m", "--server"));
                 nativeProcess = true;
                 return child;
             } catch (IOException unavailable) {

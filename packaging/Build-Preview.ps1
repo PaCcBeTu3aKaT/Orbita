@@ -18,7 +18,10 @@ if ($Kind -eq 'excel') {
     # XMLBeans resolves schema handles dynamically, including unobserved document types.
     $extra = @('-H:+UnlockExperimentalVMOptions', '-H:IncludeResources=.*[.]xsb$', '-H:IncludeResources=META-INF/services/.*', '-H:-UnlockExperimentalVMOptions')
 }
-native-image @extra --no-fallback -Ob "-march=compatibility" -J-Xmx6g "-Djava.awt.headless=true" "-H:ConfigurationFileDirectories=$metadata" -cp $cp -o "$dest/orbita-$Kind" $worker
+if ($Kind -eq 'pdf') {
+    $extra = @('-H:+UnlockExperimentalVMOptions', '-H:JNIConfigurationFiles=packaging/pdf-jni.json', '-H:-UnlockExperimentalVMOptions')
+}
+native-image '-H:+UnlockExperimentalVMOptions' '-H:+AddAllCharsets' '-H:-UnlockExperimentalVMOptions' @extra --no-fallback -Ob "-march=compatibility" -J-Xmx6g "-Djava.awt.headless=true" "-H:ConfigurationFileDirectories=$metadata" -cp $cp -o "$dest/orbita-$Kind" $worker
 if ($LASTEXITCODE) { throw 'Native Image compilation failed' }
 java -cp $test workspace.NativePreviewProbe $Kind compare "$dest/orbita-$Kind.exe" $cp
 if ($LASTEXITCODE) { throw 'Native worker differs from the JVM' }
