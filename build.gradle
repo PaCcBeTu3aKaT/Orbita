@@ -246,6 +246,12 @@ tasks.register('packageApp', Exec) {
         else if(!isMac)cmd += ['--icon',file('src/main/resources/workspace/brand/sovietwave-256.png').absolutePath]
         commandLine cmd
     }
+    doLast {
+        if (isWindows) providers.exec {
+            commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+                '-File', file('packaging/Enable-Utf8.ps1').absolutePath
+        }.result.get().assertNormalExitValue()
+    }
 }
 
 tasks.register('repositoryBrowserSmoke', JavaExec) {
