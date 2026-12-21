@@ -18,6 +18,23 @@ public final class StageNineSmoke extends Application {
     @Override public void start(Stage stage){FxWorkspace app=new FxWorkspace();app.start(stage);Thread.ofPlatform().start(()->{try{
         waitFor(()->field(app,"store")!=null&&!((boolean)field(app,"busy")));
         fx(()->{var show=app.getClass().getDeclaredMethod("show",String.class);show.setAccessible(true);show.invoke(app,"Настройки");stage.getScene().getRoot().applyCss();stage.getScene().getRoot().layout();((TextField)stage.getScene().lookup("#settings-search")).setText("Пакеты и обновления Орбиты");return null;});Thread.sleep(350);
+        fx(()->{
+            ((TextField)stage.getScene().lookup("#settings-search")).setText("Проверить обновления");
+            return null;
+        });
+        waitFor(()->stage.getScene().getRoot().lookupAll(".button").stream()
+            .anyMatch(n->n instanceof Button b&&"Проверить обновления".equals(b.getText())));
+        fx(()->{
+            button(stage.getScene(),"Проверить обновления").fire();
+            if(field(app,"updateCheckThread")!=null||!((java.util.List<?>)field(app,"notifications"))
+                    .contains("В демонстрационном режиме проверка обновлений отключена"))
+                throw new AssertionError("Demo mode should explain why updates are offline");
+            ((TextField)stage.getScene().lookup("#settings-search")).setText("Пакеты и обновления Орбиты");
+            return null;
+        });
+        waitFor(()->stage.getScene().getRoot().lookupAll(".button").stream()
+            .anyMatch(n->n instanceof Button b&&"Пакеты и обновления Орбиты".equals(b.getText())));
+        System.out.println("PASS manual update feedback in offline demo");
         fx(()->{var b=button(stage.getScene(),"Пакеты и обновления Орбиты");Platform.runLater(b::fire);return null;});
         waitFor(()->window()!=null);
         fx(()->{var w=window();var scene=w.getScene();var list=(ListView<?>)scene.lookup("#orbita-packages-list");

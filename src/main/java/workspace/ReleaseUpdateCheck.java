@@ -4,6 +4,9 @@ import java.util.*;
 
 /** Public release metadata only. A matching filename is not a trusted package. */
 final class ReleaseUpdateCheck {
+    static String channelFor(String build){
+        return build.endsWith("-dev")?"preview":"stable";
+    }
     record Candidate(String version,GitHubClient.Asset asset){}
     static Optional<Candidate> find(List<GitHubClient.Release> releases,String current,String channel,String platform){
         if(!Set.of("preview","stable").contains(channel))throw new IllegalArgumentException("Канал обновлений");

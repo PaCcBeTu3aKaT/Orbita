@@ -794,9 +794,11 @@ public final class FxWorkspace extends Application {
     private Timeline updateCheckTimer;
     private Thread updateCheckThread;
     private long updateCheckGeneration;
+    private boolean updateResultRequested;
     private String lastUpdateCandidate="";
     private void stopUpdateCheck(){
         updateCheckGeneration++;
+        updateResultRequested=false;
         if(updateCheckTimer!=null){updateCheckTimer.stop();updateCheckTimer=null;}
         if(updateCheckThread!=null){updateCheckThread.interrupt();updateCheckThread=null;}
     }
@@ -809,8 +811,19 @@ public final class FxWorkspace extends Application {
         Platform.runLater(()->checkUpdateMetadata(false));
     }
     private void checkUpdateMetadata(boolean explicit){
-        if(extraWindow||foreignComputer||closed||Boolean.getBoolean("jw.demo")||updateCheckThread!=null)return;
-        String repoName=UPDATE_REPO,channel="preview";
+        if(closed)return;
+        if(extraWindow||foreignComputer||Boolean.getBoolean("jw.demo")){
+            if(explicit)showNotice(extraWindow?"Проверьте обновления в основном окне Орбиты":
+                foreignComputer?"На общественном компьютере проверка обновлений отключена":
+                    "В демонстрационном режиме проверка обновлений отключена");
+            return;
+        }
+        if(explicit){
+            updateResultRequested=true;
+            showNotice(updateCheckThread==null?"Проверяем обновления Орбиты…":"Проверка уже идёт. Результат появится здесь.");
+        }
+        if(updateCheckThread!=null)return;
+        String repoName=UPDATE_REPO,channel=ReleaseUpdateCheck.channelFor(WorkspaceBrand.BUILD);
         if(repoName.isBlank())return;
         long generation=updateCheckGeneration;
         updateCheckThread=Thread.ofVirtual().start(()->{
@@ -836,14 +849,20 @@ public final class FxWorkspace extends Application {
                 boolean ready=verified;
                 Platform.runLater(()->{
                     if(closed||generation!=updateCheckGeneration)return;
-                    updateCheckThread=null;
+                    boolean requested=finishUpdateCheck();
                     if(result.isPresent()){
                         String candidate=repoName+"/"+channel+"/"+result.get().version();
-                        if(explicit||!candidate.equals(lastUpdateCandidate)){lastUpdateCandidate=candidate;showNotice(ready?"Обновление "+result.get().version()+" скачано и проверено.":"Доступна версия "+result.get().version()+". Откройте «Пакеты и обновления Орбиты».");}
-                    }else if(explicit)showNotice("Более новых подходящих пакетов не найдено");
+                        if(requested||!candidate.equals(lastUpdateCandidate)){lastUpdateCandidate=candidate;showNotice(ready?"Обновление "+result.get().version()+" скачано и проверено.":"Доступна версия "+result.get().version()+". Откройте «Пакеты и обновления Орбиты».");}
+                    }else if(requested)showNotice("Более новых подходящих пакетов не найдено");
                 });
-            }catch(Exception ex){Platform.runLater(()->{if(!closed&&generation==updateCheckGeneration){updateCheckThread=null;if(explicit)error(ex);else if(!busy)showNotice("Не удалось проверить обновления; повтор при следующей проверке");}});}
+            }catch(Exception ex){Platform.runLater(()->{if(!closed&&generation==updateCheckGeneration){if(finishUpdateCheck())error(ex);else if(!busy)showNotice("Не удалось проверить обновления. Орбита повторит попытку позже.");}});}
         });
+    }
+    private boolean finishUpdateCheck(){
+        updateCheckThread=null;
+        boolean requested=updateResultRequested;
+        updateResultRequested=false;
+        return requested;
     }
     private static Path packageRoot(){return Path.of(System.getProperty("user.home"),".orbita-packages");}
     private boolean packagesAllowed(){
