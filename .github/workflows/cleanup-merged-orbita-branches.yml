@@ -1,0 +1,26 @@
+name: Remove three merged Orbita branches
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-merged-orbita-branches.yml']
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    if: github.repository == 'PaCcBeTu3aKaT/Orbita' && github.event.before == '642f1d7ff109626336db6ec5a76ac187438ee750'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require merged tips and delete atomically
+        run: |
+          set -eu
+          git merge-base --is-ancestor 59972489af3613759d49f1a482feac27069ab7a1 HEAD
+          test "$(git rev-parse refs/remotes/origin/fix/orbita-beta-readiness)" = 59972489af3613759d49f1a482feac27069ab7a1
+          git merge-base --is-ancestor c2878b6894d2d080e0aedbc89a1de442dc2a047b HEAD
+          test "$(git rev-parse refs/remotes/origin/fix/orbita-ui-latency)" = c2878b6894d2d080e0aedbc89a1de442dc2a047b
+          git merge-base --is-ancestor aabd6076f5b4c26551413b88cfcc67249b7b8a62 HEAD
+          test "$(git rev-parse refs/remotes/origin/integration-settings-fix)" = aabd6076f5b4c26551413b88cfcc67249b7b8a62
+          git push --atomic --force-with-lease=refs/heads/fix/orbita-beta-readiness:59972489af3613759d49f1a482feac27069ab7a1 --force-with-lease=refs/heads/fix/orbita-ui-latency:c2878b6894d2d080e0aedbc89a1de442dc2a047b --force-with-lease=refs/heads/integration-settings-fix:aabd6076f5b4c26551413b88cfcc67249b7b8a62 origin :refs/heads/fix/orbita-beta-readiness :refs/heads/fix/orbita-ui-latency :refs/heads/integration-settings-fix
