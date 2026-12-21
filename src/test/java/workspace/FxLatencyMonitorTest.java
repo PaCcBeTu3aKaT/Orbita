@@ -35,7 +35,23 @@ class FxLatencyMonitorTest {
             }
             first.run();
             assertNotNull(queue.poll(5,TimeUnit.SECONDS),"heartbeat should resume");
-        }finally{monitor.close();}
+        }finally{
+            monitor.close();
+            assertTrue(monitor.awaitShutdown());
+        }
+        // The initial snapshot precedes recovery. Closing must flush the pending event.
+        assertTrue(Files.readString(temp.resolve("ui-latency.log")).contains("state=RECOVERED"));
+        try(var file=new RecordingFile(temp.resolve("ui-latency.jfr"))){
+            boolean recovered=false;
+            while(file.hasMoreEvents()){
+                var event=file.readEvent();
+                if(event.getEventType().getName().equals("orbita.JavaFxStall")&&event.getBoolean("recovered")){
+                    assertEquals("RECOVERED",event.getString("fxState"));
+                    recovered=true;
+                }
+            }
+            assertTrue(recovered,"Recovery lost during JFR dump cooldown");
+        }
     }
     @Test void academicAndWorkspaceDisplayReadsDoNotWaitForWriteMonitor() throws Exception {
         var store=new AcademicStore(temp);

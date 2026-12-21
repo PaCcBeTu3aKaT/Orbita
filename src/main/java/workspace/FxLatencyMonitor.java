@@ -74,11 +74,15 @@ final class FxLatencyMonitor implements AutoCloseable {
         try{tick();}catch(RuntimeException ex){LOG.warning("UI watchdog: "+ex.getClass().getSimpleName());}
     }
     private void tick(){
-        long now=System.nanoTime();
         if(dumpPending)maybeDump();
+        if(!samplePending()||closed)return;
+        Beat beat=new Beat();pending=beat;
+        dispatch.accept(()->beat.completed=System.nanoTime());
+    }
+    private boolean samplePending(){
         if(pending!=null){
             long completed=pending.completed;
-            long elapsed=(completed==0?now:completed)-pending.sent;
+            long elapsed=(completed==0?System.nanoTime():completed)-pending.sent;
             if(elapsed>=THRESHOLD){
                 maxMillis.accumulateAndGet(TimeUnit.NANOSECONDS.toMillis(elapsed),Math::max);
                 if(!pending.reported){
@@ -86,11 +90,10 @@ final class FxLatencyMonitor implements AutoCloseable {
                     report(elapsed,completed!=0);
                 }else if(completed!=0){report(elapsed,true);}
             }
-            if(completed==0)return;
+            if(completed==0)return false;
             pending=null;
         }
-        Beat beat=new Beat();pending=beat;
-        dispatch.accept(()->beat.completed=System.nanoTime());
+        return true;
     }
     private void report(long elapsed,boolean recovered){
         var event=new StallEvent();event.delayMillis=TimeUnit.NANOSECONDS.toMillis(elapsed);
@@ -135,9 +138,28 @@ final class FxLatencyMonitor implements AutoCloseable {
             finally{Files.deleteIfExists(temp);}
         }catch(Exception ex){LOG.warning("JFR dump: "+ex.getClass().getSimpleName());}
     }
-    @Override public void close(){
+    @Override public synchronized void close(){
+        if(closed)return;
         closed=true;
-        worker.execute(()->{if(recording!=null){recording.close();recording=null;}});
+        worker.execute(()->{
+            try{
+                samplePending();
+                if(dumpPending){
+                    lastDump=0; // Include recovery events still inside the normal dump interval.
+                    maybeDump();
+                }
+            }finally{
+                if(recording!=null){recording.close();recording=null;}
+            }
+        });
         worker.shutdown();
+        // Keep the JVM alive briefly for the daemon writer, never block the FX thread.
+        Thread.ofPlatform().daemon(false).name("orbita-diagnostics-exit").start(()->{
+            try{awaitShutdown();}
+            catch(InterruptedException ex){Thread.currentThread().interrupt();}
+        });
+    }
+    boolean awaitShutdown() throws InterruptedException {
+        return worker.awaitTermination(2,TimeUnit.SECONDS);
     }
 }
