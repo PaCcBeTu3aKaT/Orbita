@@ -53,8 +53,36 @@ jobs:
           }
 
 
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [pdf, excel]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '27'
+          distribution: graalvm
+          github-token: ${{ github.token }}
+      - run: .\gradlew.bat --no-daemon testClasses
+      - run: .\packaging\Build-Preview.ps1 ${{ matrix.kind }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-${{ matrix.kind }}
+          path: |
+            build/ni-${{ matrix.kind }}/orbita-${{ matrix.kind }}/*.exe
+            build/ni-${{ matrix.kind }}/orbita-${{ matrix.kind }}/*.dll
+          if-no-files-found: error
+          retention-days: 7
+
   build:
-    if: github.ref == 'refs/heads/main'
+    needs: native
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -67,6 +95,10 @@ jobs:
           java-version: '27'
           architecture: x64
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-*
+          path: build/verified
       - name: Check release configuration
         shell: pwsh
         env:
@@ -145,6 +177,7 @@ jobs:
           retention-days: 7
 
   release:
+    if: ${{ !cancelled() && needs.tests.result == 'success' && needs.build.result == 'success' }}
     needs: [tests, build]
     runs-on: ubuntu-24.04
     permissions:

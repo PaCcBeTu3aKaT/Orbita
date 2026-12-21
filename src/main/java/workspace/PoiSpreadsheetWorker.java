@@ -16,7 +16,18 @@ public final class PoiSpreadsheetWorker {
     }
     private static final ObjectMapper JSON=mapper();
     private static final String P="org.apache.poi.ss.usermodel.";
-    private static Object call(String type,Object target,String method,Class<?>[] sig,Object... args)throws ReflectiveOperationException{return Class.forName(P+type).getMethod(method,sig).invoke(target,args);}
+    // The worker serves one request at a time. Cache only the fixed POI API signatures.
+    private record Signature(String type,String method,List<Class<?>> parameters) {}
+    private static final Map<Signature,Method> METHODS=new HashMap<>();
+    private static Object call(String type,Object target,String method,Class<?>[] sig,Object... args)throws ReflectiveOperationException{
+        var key=new Signature(type,method,List.of(sig));
+        Method resolved=METHODS.get(key);
+        if(resolved==null){
+            resolved=Class.forName(P+type).getMethod(method,sig);
+            METHODS.put(key,resolved);
+        }
+        return resolved.invoke(target,args);
+    }
     private static Object get(String type,Object target,String method)throws ReflectiveOperationException{return call(type,target,method,new Class<?>[0]);}
     private static Object at(String type,Object target,String method,int index)throws ReflectiveOperationException{return call(type,target,method,new Class<?>[]{int.class},index);}
     private static String text(Object value){return Objects.toString(value,"");}
@@ -37,12 +48,12 @@ public final class PoiSpreadsheetWorker {
     private static void read(String[] args)throws Exception{
         if(args.length!=2)throw new IllegalArgumentException();Class<?> workbookFactory=Class.forName(P+"WorkbookFactory");Object book=workbookFactory.getMethod("create",java.io.File.class,String.class,boolean.class).invoke(null,Path.of(args[0]).toFile(),null,true);
         try{
-            Object helper=get("Workbook",book,"getCreationHelper"),evaluator=get("CreationHelper",helper,"createFormulaEvaluator");Class<?> cellClass=Class.forName(P+"Cell");List<OfficePreview.Sheet> sheets=new ArrayList<>();int chars=0;boolean date1904=false;try{date1904=(boolean)book.getClass().getMethod("isDate1904").invoke(book);}catch(ReflectiveOperationException ignored){}
+            Object evaluator=null;Class<?> cellClass=Class.forName(P+"Cell");List<OfficePreview.Sheet> sheets=new ArrayList<>();int chars=0;boolean date1904=false;try{date1904=(boolean)book.getClass().getMethod("isDate1904").invoke(book);}catch(ReflectiveOperationException ignored){}
             Map<Integer,SheetLayout.Style> styleTable=new HashMap<>();
             int sheetCount=i(get("Workbook",book,"getNumberOfSheets"));for(int s=0;s<Math.min(12,sheetCount);s++){
                 Object sheet=at("Workbook",book,"getSheetAt",s);int last=i(get("Sheet",sheet,"getLastRowNum"));boolean limited=last>=200||sheetCount>12;Map<Integer,Double> widths=new HashMap<>(),heights=new HashMap<>();Set<Integer> hiddenColumns=new HashSet<>(),hiddenRows=new HashSet<>();Map<String,SheetLayout.Style> styles=new HashMap<>();Map<String,String> formulas=new LinkedHashMap<>();Set<String> unresolved=new HashSet<>();List<List<String>> rows=new ArrayList<>();int maxCol=0;
                 for(int r=0;r<=Math.min(last,199);r++){Object row=at("Sheet",sheet,"getRow",r);List<String> values=new ArrayList<>();if(row!=null){int cells=i(get("Row",row,"getLastCellNum"));if(cells>40)limited=true;maxCol=Math.max(maxCol,Math.min(40,cells));heights.put(r,Math.max(16,Math.min(180,d(get("Row",row,"getHeightInPoints"))*4/3)));if((boolean)get("Row",row,"getZeroHeight"))hiddenRows.add(r);
-                    for(int c=0;c<Math.min(40,cells);c++){Object cell=at("Row",row,"getCell",c);String value="";if(cell!=null){String key=SheetFormulas.address(r,c),type=text(get("Cell",cell,"getCellType"));if(type.equals("FORMULA")){String f=clipped(text(get("Cell",cell,"getCellFormula")));formulas.put(key,f);try{if(f.contains("[")||f.toUpperCase(Locale.ROOT).matches(".*(WEBSERVICE|RTD|DDE|HYPERLINK)\\s*\\(.*"))throw new UnsupportedOperationException();Object v=call("FormulaEvaluator",evaluator,"evaluate",new Class<?>[]{cellClass},cell);if(v==null)throw new UnsupportedOperationException();value=evaluated(v);}catch(Exception|LinkageError ex){unresolved.add(key);try{value=raw(cell,text(get("Cell",cell,"getCachedFormulaResultType")));}catch(Exception ignored){value="";}if(value.isBlank())value="="+f;}}
+                    for(int c=0;c<Math.min(40,cells);c++){Object cell=at("Row",row,"getCell",c);String value="";if(cell!=null){String key=SheetFormulas.address(r,c),type=text(get("Cell",cell,"getCellType"));if(type.equals("FORMULA")){String f=clipped(text(get("Cell",cell,"getCellFormula")));formulas.put(key,f);try{if(f.contains("[")||f.toUpperCase(Locale.ROOT).matches(".*(WEBSERVICE|RTD|DDE|HYPERLINK)\\s*\\(.*"))throw new UnsupportedOperationException();if(evaluator==null)evaluator=get("CreationHelper",get("Workbook",book,"getCreationHelper"),"createFormulaEvaluator");Object v=call("FormulaEvaluator",evaluator,"evaluate",new Class<?>[]{cellClass},cell);if(v==null)throw new UnsupportedOperationException();value=evaluated(v);}catch(Exception|LinkageError ex){unresolved.add(key);try{value=raw(cell,text(get("Cell",cell,"getCachedFormulaResultType")));}catch(Exception ignored){value="";}if(value.isBlank())value="="+f;}}
                         else value=raw(cell,type);Object style=get("Cell",cell,"getCellStyle");if(style!=null){
                             int index=i(get("CellStyle",style,"getIndex"));
                             var shared=styleTable.get(index);

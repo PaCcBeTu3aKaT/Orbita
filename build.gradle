@@ -239,6 +239,15 @@ tasks.register('packageApp', Exec) {
         }
         if(file("${fxHome}/bin").isDirectory()) copy { from(file("${fxHome}/bin")); into(inputDir.get().dir('javafx/bin')) }
         if(file("${fxHome}/legal").isDirectory()) copy { from(file("${fxHome}/legal")); into(inputDir.get().dir('javafx/legal')) }
+        if (isWindows && System.getenv('GITHUB_ACTIONS') == 'true') {
+            ['pdf', 'excel'].each { kind ->
+                def verified = file("build/verified/verified-$kind")
+                if (new File(verified, "orbita-${kind}.exe").isFile()) copy {
+                    from(verified) { include '*.exe', '*.dll' }
+                    into(inputDir.get().dir("native/orbita-$kind"))
+                }
+            }
+        }
         def launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(27) }.get()
         def jpackage = launcher.metadata.installationPath.file("bin/jpackage${isWindows?'.exe':''}").asFile
         def cmd = [jpackage.absolutePath,'--type','app-image','--name','Orbita','--app-version',numericVersion,'--vendor','Orbita','--input',inputDir.get().asFile.absolutePath,'--dest',outputDir.get().asFile.absolutePath,'--main-jar',tasks.jar.archiveFileName.get(),'--main-class','workspace.Main','--add-modules','java.se,jdk.compiler,jdk.crypto.ec,jdk.zipfs,jdk.unsupported,jdk.localedata,jdk.jfr,jdk.management,jdk.httpserver','--jlink-options','--strip-debug --no-header-files --no-man-pages --compress zip-6','--java-options','--module-path="$APPDIR/javafx/lib"','--java-options','--add-modules=javafx.controls,javafx.media,jfx.incubator.richtext','--java-options','--enable-native-access=javafx.graphics,javafx.media,ALL-UNNAMED']
