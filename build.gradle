@@ -737,16 +737,21 @@ tasks.register('guestDirectoryRegressionSmoke', JavaExec) {
     systemProperty 'jw.demo', 'true'
 }
 
-// Portable distribution for Windows computers with the Java and JavaFX SDKs already installed.
+// Distribute the complete jpackage image, including its private runtime.
 tasks.register('portableWindows', Zip) {
-    dependsOn 'verifyPackagedOAuth', jar
-    archiveFileName = "Orbita-${project.version}-Windows.zip"
+    dependsOn 'packageApp'
+    archiveFileName = 'Orbita-Windows-x64.zip'
     destinationDirectory = layout.buildDirectory.dir('distributions')
-    into('Orbita') {
-        from('RUN_WINDOWS.bat', 'RUN_WINDOWS.ps1')
-        into('lib') {
-            from(tasks.jar.archiveFile) { rename { 'orbita-app.jar' } }
-            from(configurations.runtimeClasspath)
+    def image = layout.buildDirectory.dir('package-app/Orbita')
+    into('Orbita') { from(image) }
+    doFirst {
+        if (!System.getProperty('os.name').startsWith('Windows') ||
+                !(System.getProperty('os.arch') in ['amd64','x86_64'])) {
+            throw new GradleException('Build portableWindows on Windows x64.')
+        }
+        ['Orbita.exe','app/Orbita.cfg','runtime/bin/server/jvm.dll','runtime/lib/modules',
+         'app/javafx/lib/javafx.controls.jar','app/javafx/bin/glass.dll'].each { path ->
+            if (!image.get().file(path).asFile.isFile()) throw new GradleException("Incomplete image: $path")
         }
     }
 }

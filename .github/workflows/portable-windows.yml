@@ -1,0 +1,110 @@
+name: Orbita portable Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbita-portable-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '27'
+          architecture: x64
+
+      - name: Regression tests
+        shell: pwsh
+        run: .\gradlew.bat --no-daemon clean test
+
+      - name: Build Windows image with Desktop OAuth
+        shell: pwsh
+        env:
+          ORBITA_GOOGLE_CLIENT_ID: ${{ secrets.ORBITA_GOOGLE_CLIENT_ID }}
+          ORBITA_GOOGLE_CLIENT_SECRET: ${{ secrets.ORBITA_GOOGLE_CLIENT_SECRET }}
+          ORBITA_GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.ORBITA_GOOGLE_DRIVE_CLIENT_ID }}
+          ORBITA_GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.ORBITA_GOOGLE_DRIVE_CLIENT_SECRET }}
+          ORBITA_YANDEX_CLIENT_ID: ${{ secrets.ORBITA_YANDEX_CLIENT_ID }}
+          ORBITA_YANDEX_DRIVE_CLIENT_ID: ${{ secrets.ORBITA_YANDEX_DRIVE_CLIENT_ID }}
+        run: |
+          if (!$env:ORBITA_GOOGLE_CLIENT_SECRET) { throw 'Set ORBITA_GOOGLE_CLIENT_SECRET in Actions secrets' }
+          if (!$env:ORBITA_GOOGLE_CLIENT_ID) {
+            $config = Get-Content src/main/resources/workspace/oauth-desktop.properties -Raw | ConvertFrom-StringData
+            $env:ORBITA_GOOGLE_CLIENT_ID = $config.ORBITA_GOOGLE_CLIENT_ID
+          }
+          if (!!$env:ORBITA_GOOGLE_DRIVE_CLIENT_ID -ne !!$env:ORBITA_GOOGLE_DRIVE_CLIENT_SECRET) {
+            throw 'Separate Google Drive registration requires both values'
+          }
+          .\gradlew.bat --no-daemon portableWindows
+
+      - name: Run extracted EXE without an external SDK
+        shell: pwsh
+        run: |
+          Set-Location build/distributions
+          $zip = 'Orbita-Windows-x64.zip'
+          $target = Join-Path $env:RUNNER_TEMP 'Тест Orbita'
+          Expand-Archive -LiteralPath $zip -DestinationPath $target
+          $exe = Join-Path $target 'Orbita/Orbita.exe'
+          if (Get-ChildItem $target -Recurse -Include *.bat,*.ps1,orbita-oauth.properties) {
+            throw 'Unexpected scripts or local configuration'
+          }
+          Remove-Item Env:JAVA_HOME,Env:JAVAFX_HOME -ErrorAction SilentlyContinue
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $check = Start-Process -FilePath $exe -ArgumentList '--check-package' -PassThru
+          if (!$check.WaitForExit(60000)) { $check.Kill(); throw 'Launcher timed out' }
+          if ($check.ExitCode -ne 0) { throw "Launcher failed: $($check.ExitCode)" }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -Encoding ascii SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: |
+            build/distributions/Orbita-Windows-x64.zip
+            build/distributions/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-portable
+      - name: Publish the first verified 0.9.0-dev archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          tag=v0.9.0-dev
+          version=$(gh api "repos/$GH_REPO/contents/src/main/resources/workspace/build-info.properties?ref=$GITHUB_SHA" --jq .content | base64 -d | tr -d '\r')
+          [[ "$version" == "version=${tag#v}" ]] || exit 0
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists. This run's archive is available in Actions."
+            exit 0
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$tag" Orbita-Windows-x64.zip SHA256SUMS \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Орбита 0.9.0-dev · Windows x64" \
+            --notes "Предварительный выпуск. Скачайте Orbita-Windows-x64.zip, распакуйте всю папку и запустите Orbita.exe. Java 27 и JavaFX входят в архив. Вход через Google и Яндекс открывается в браузере. Приложение не подписано."
