@@ -11,8 +11,18 @@ $mt = if ($tool.Path) { $tool.Path } else { $tool.FullName }
 foreach ($name in 'Orbita.exe', 'runtime\bin\java.exe') {
     $exe = Join-Path "$PSScriptRoot\..\build\package-app\Orbita" $name
     if ((Get-AuthenticodeSignature $exe).Status -ne 'NotSigned') {
-        throw "Refusing to edit a signed executable: $name"
+        if ($name -eq 'Orbita.exe') { throw 'Refusing to edit a signed Orbita launcher' }
+        Write-Output "Preserving signed runtime launcher: $name"
+        continue
     }
-    & $mt -nologo "-inputresource:$exe;#1" -manifest "$PSScriptRoot\utf8.manifest" "-outputresource:$exe;#1"
+    Write-Output "Applying UTF-8 manifest to $name"
+    $original = "$exe.manifest"
+    & $mt -nologo "-inputresource:$exe;#1" "-out:$original"
+    if ($LASTEXITCODE -eq 0) {
+        & $mt -nologo -manifest $original "$PSScriptRoot\utf8.manifest" "-outputresource:$exe;#1"
+        Remove-Item -LiteralPath $original -Force
+    } else {
+        & $mt -nologo -manifest "$PSScriptRoot\utf8.manifest" "-outputresource:$exe;#1"
+    }
     if ($LASTEXITCODE -ne 0) { throw "Cannot merge manifest for $name" }
 }

@@ -246,12 +246,12 @@ tasks.register('packageApp', Exec) {
         else if(!isMac)cmd += ['--icon',file('src/main/resources/workspace/brand/sovietwave-256.png').absolutePath]
         commandLine cmd
     }
-    doLast {
-        if (isWindows) providers.exec {
-            commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-                '-File', file('packaging/Enable-Utf8.ps1').absolutePath
-        }.result.get().assertNormalExitValue()
-    }
+}
+
+tasks.register('windowsManifests', Exec) {
+    dependsOn 'packageApp'
+    commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', file('packaging/Enable-Utf8.ps1').absolutePath
 }
 
 tasks.register('repositoryBrowserSmoke', JavaExec) {
@@ -745,7 +745,7 @@ tasks.register('guestDirectoryRegressionSmoke', JavaExec) {
 
 // Distribute the complete jpackage image, including its private runtime.
 tasks.register('portableWindows', Zip) {
-    dependsOn 'packageApp'
+    dependsOn 'windowsManifests'
     archiveFileName = 'Orbita-Windows-x64.zip'
     destinationDirectory = layout.buildDirectory.dir('distributions')
     def image = layout.buildDirectory.dir('package-app/Orbita')
