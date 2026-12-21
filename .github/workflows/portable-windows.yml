@@ -27,9 +27,33 @@ jobs:
           java-version: '27'
           architecture: x64
 
+      - name: Check release configuration
+        shell: pwsh
+        env:
+          HAS_REGISTRATION: ${{ secrets.ORBITA_GOOGLE_CLIENT_SECRET != '' }}
+        run: |
+          if ($env:HAS_REGISTRATION -ne 'true') {
+            Write-Output '::warning::Missing ORBITA_GOOGLE_CLIENT_SECRET. Publication is disabled.'
+          }
       - name: Regression tests
         shell: pwsh
-        run: .\gradlew.bat --no-daemon clean test
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          GIT_CONFIG_NOSYSTEM: '1'
+          HOME: ${{ runner.temp }}/orbita-test-home
+        run: |
+          New-Item -ItemType Directory -Force $env:HOME | Out-Null
+          .\gradlew.bat --no-daemon clean test --continue
+          if ($LASTEXITCODE -ne 0) {
+            Get-ChildItem build/test-results/test -Filter 'TEST-*.xml' | ForEach-Object {
+              $report = [xml](Get-Content $_ -Raw -Encoding utf8)
+              foreach ($failure in $report.SelectNodes('//failure')) {
+                ($failure.InnerText -split "`n" | Select-Object -First 6) | Write-Output
+              }
+            }
+            exit 1
+          }
 
       - name: Build Windows image with Desktop OAuth
         shell: pwsh
