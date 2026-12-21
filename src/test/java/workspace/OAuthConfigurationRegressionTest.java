@@ -42,14 +42,39 @@ class OAuthConfigurationRegressionTest {
         GoogleDesktopRegistration.remember(path,props,fixture);
         assertEquals("fixture-secret",GoogleDesktopRegistration.lookup(path,"fixture",fixture));
     }
-    @Test void missingGoogleSecretStopsBeforeBrowserAndTokenExchange(){
+    @Test void missingGoogleClientIdStopsBeforeBrowserAndTokenExchange(){
         for(var purpose:CloudOAuth.Purpose.values()){
-            var config=new CloudOAuth.Config(CloudOAuth.Provider.GOOGLE,purpose,"test-id","",0);
+            var config=new CloudOAuth.Config(CloudOAuth.Provider.GOOGLE,purpose,"","",0);
             assertFalse(config.configured());
             var opened=new AtomicBoolean();
             var error=assertThrows(IOException.class,()->CloudOAuth.authorize(config,url->opened.set(true)));
             assertFalse(opened.get());
             assertFalse(error.getMessage().contains("properties"));
+        }
+    }
+    @Test void googlePublicDesktopUsesPkceWithoutSendingAnEmptySecret()throws Exception{
+        for(var purpose:CloudOAuth.Purpose.values()){
+            var config=new CloudOAuth.Config(CloudOAuth.Provider.GOOGLE,purpose,"test-id","",0);
+            assertTrue(config.configured());
+            var opened=new AtomicBoolean();
+            assertThrows(java.util.concurrent.CancellationException.class,()->CloudOAuth.authorize(config,url->{
+                var uri=java.net.URI.create(url);
+                assertEquals("accounts.google.com",uri.getHost());
+                assertTrue(uri.getRawQuery().contains("code_challenge_method=S256"));
+                assertFalse(url.contains("client_secret"));
+                opened.set(true);
+                throw new java.util.concurrent.CancellationException();
+            }));
+            assertTrue(opened.get());
+            var code=java.util.Map.of("grant_type","authorization_code","code_verifier","fixture-verifier","code","fixture");
+            var refresh=java.util.Map.of("grant_type","refresh_token","refresh_token","fixture");
+            for(var values:java.util.List.of(code,refresh)){
+                var form=CloudOAuth.tokenForm(config,values);
+                var fields=new java.util.HashMap<String,String>();
+                for(int i=0;i<form.size();i++)fields.put(form.name(i),form.value(i));
+                assertEquals("test-id",fields.remove("client_id"));
+                assertEquals(values,fields);
+            }
         }
     }
     @Test void privateConfigUsesFullPairForIdentityAndDrive()throws Exception{
@@ -75,7 +100,7 @@ class OAuthConfigurationRegressionTest {
             System.setProperty("ORBITA_GOOGLE_CLIENT_ID","fixture-google");
             assertEquals("fixture-secret",CloudOAuth.Config.load(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.DRIVE).clientSecret());
             System.setProperty("ORBITA_GOOGLE_CLIENT_ID","different-google");
-            assertFalse(CloudOAuth.Config.load(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.DRIVE).configured());
+            assertTrue(CloudOAuth.Config.load(CloudOAuth.Provider.GOOGLE,CloudOAuth.Purpose.DRIVE).clientSecret().isEmpty());
         }finally{
             if(priorConfig==null)System.clearProperty("ORBITA_OAUTH_CONFIG");else System.setProperty("ORBITA_OAUTH_CONFIG",priorConfig);
             if(priorId==null)System.clearProperty("ORBITA_GOOGLE_CLIENT_ID");else System.setProperty("ORBITA_GOOGLE_CLIENT_ID",priorId);

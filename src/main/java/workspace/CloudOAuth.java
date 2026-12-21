@@ -27,7 +27,7 @@ final class CloudOAuth {
      String packagedId=packaged.getProperty(candidate+"CLIENT_ID","").strip();
      String packagedSecret=packaged.getProperty(candidate+"CLIENT_SECRET","").strip();
      Config bundled=new Config(provider,purpose,packagedId,packagedSecret,provider==Provider.GOOGLE?0:53682);
-     if(bundled.configured())return bundled;
+     if(bundled.configured()&&(provider!=Provider.GOOGLE||!packagedSecret.isBlank()))return bundled;
     }
    }
    String id=env(prefix+"CLIENT_ID"),secret=env(prefix+"CLIENT_SECRET");
@@ -69,7 +69,9 @@ final class CloudOAuth {
    return result;
   }
   private static String env(String k){String value=System.getenv(k);return value==null||value.isBlank()?System.getProperty(k,"").strip():value.strip();}
-  boolean configured(){return !clientId.isBlank()&&(provider!=Provider.GOOGLE||!clientSecret.isBlank());}
+  // Public desktop clients can start PKCE with just the client ID. A complete
+  // packaged pair still takes precedence, and a matching local secret is retained.
+  boolean configured(){return !clientId.isBlank();}
   String configurationMessage(){return "В этой сборке не настроен вход через "+provider.identity+". Обновите Орбиту или сообщите об ошибке разработчику.";}
   String scope(){return provider==Provider.GOOGLE?(purpose==Purpose.IDENTITY?"openid profile email":"openid profile email https://www.googleapis.com/auth/drive"):(purpose==Purpose.IDENTITY?"login:info":"login:info login:email cloud_api:disk.read cloud_api:disk.write cloud_api:disk.info");}
   @Override public String toString(){return provider+" "+purpose;}

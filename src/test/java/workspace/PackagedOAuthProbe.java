@@ -7,7 +7,7 @@ public final class PackagedOAuthProbe {
         if(resource==null||!resource.getProtocol().equals("jar"))throw new AssertionError("Expected OAuth configuration inside JAR");
         for(var provider:CloudOAuth.Provider.values())for(var purpose:CloudOAuth.Purpose.values()){
             var config=CloudOAuth.Config.load(provider,purpose);
-            if(!config.configured())throw new AssertionError("Missing desktop registration: "+provider+" / "+purpose);
+            if(!config.configured()||(provider==CloudOAuth.Provider.GOOGLE&&config.clientSecret().isBlank()))throw new AssertionError("Missing desktop registration: "+provider+" / "+purpose);
             System.out.println("PASS packaged configuration: "+provider+" / "+purpose);
         }
         // A portable installation may share a directory with an old source checkout.

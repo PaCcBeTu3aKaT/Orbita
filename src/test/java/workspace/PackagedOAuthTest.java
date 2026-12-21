@@ -9,11 +9,8 @@ class PackagedOAuthTest {
     @Test void bothProvidersHaveDesktopConfigurationAndGeneratePkceRequests() throws Exception {
         assertNotNull(CloudOAuth.class.getResource("oauth-desktop.properties"));
         for (var provider : CloudOAuth.Provider.values()) for(var purpose:CloudOAuth.Purpose.values()) {
-            var loaded=CloudOAuth.Config.load(provider,purpose);
-            // Public source deliberately omits the Google secret. Exercise URL construction
-            // with a synthetic registration instead of treating an incomplete one as valid.
-            if(!loaded.configured())assertEquals(CloudOAuth.Provider.GOOGLE,provider);
-            var config=loaded.configured()?loaded:new CloudOAuth.Config(provider,purpose,"fixture-client","fixture-secret",0);
+            var config=CloudOAuth.Config.load(provider,purpose);
+            assertTrue(config.configured(),config::toString);
             assertThrows(BrowserProbe.class,()->CloudOAuth.authorize(config,url->{
                 URI uri=URI.create(url);
                 try {
