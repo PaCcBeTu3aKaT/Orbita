@@ -1,6 +1,8 @@
 # The Windows JVM launcher locates java.dll using the process code page.
 # Merge UTF-8 into existing manifests before archiving the unsigned image.
 $ErrorActionPreference = 'Stop'
+# Gradle may have inherited PSModulePath from PowerShell 7.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1" -Force
 $tool = Get-Command mt.exe -ErrorAction SilentlyContinue
 if (!$tool) {
     $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" |
